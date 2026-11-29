@@ -7,6 +7,7 @@ import com.jotasoft.edensavesync.data.storage.AppPreferences
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.RemoteSaveGame
+import com.jotasoft.edensavesync.domain.model.RemoteSavesListing
 import com.jotasoft.edensavesync.domain.model.SyncRecommendation
 import com.jotasoft.edensavesync.domain.model.SyncSummaryResult
 import com.jotasoft.edensavesync.domain.repository.CloudSyncRepository
@@ -32,28 +33,35 @@ class SaveSyncRepositoryImpl @Inject constructor(
 ) : SaveSyncRepository {
 
     override suspend fun scanGames(): Pair<String, List<GameSyncItem>> = withContext(Dispatchers.IO) {
-        coroutineScope {
-            val catalogJob = async { SwitchTitleCatalog.ensureLoaded(context, prefs) }
-            val localDeferred = async {
-                if (storageRepo.isFolderConfigured()) {
-                    storageRepo.scanLocalSaves()
-                } else {
-                    "" to emptyList()
-                }
-            }
-            val remoteDeferred = async {
-                if (cloudRepo.isConfigured()) {
-                    runCatching { cloudRepo.listRemoteSaves() }.getOrDefault(emptyList())
-                } else {
-                    emptyList()
-                }
-            }
+        val result = scanGamesWithDuplicates()
+        result.profileId to result.games
+    }
 
-            catalogJob.await()
-            val (profileId, localList) = localDeferred.await()
-            val remoteList = remoteDeferred.await()
-            profileId to mergeLocalAndRemote(localList, remoteList)
+    private suspend fun scanGamesWithDuplicates(): ScanForSyncResult = coroutineScope {
+        val catalogJob = async { SwitchTitleCatalog.ensureLoaded(context, prefs) }
+        val localDeferred = async {
+            if (storageRepo.isFolderConfigured()) {
+                storageRepo.scanLocalSaves()
+            } else {
+                "" to emptyList()
+            }
         }
+        val remoteDeferred = async {
+            if (cloudRepo.isConfigured()) {
+                cloudRepo.listRemoteSavesWithDuplicates()
+            } else {
+                RemoteSavesListing(saves = emptyList(), staleDuplicateFileIds = emptyList())
+            }
+        }
+
+        catalogJob.await()
+        val (profileId, localList) = localDeferred.await()
+        val remoteListing = remoteDeferred.await()
+        ScanForSyncResult(
+            profileId = profileId,
+            games = mergeLocalAndRemote(localList, remoteListing.saves),
+            staleDuplicateFileIds = remoteListing.staleDuplicateFileIds
+        )
     }
 
     override suspend fun syncAllRecommended(onProgress: (String) -> Unit): SyncSummaryResult =
@@ -63,76 +71,14 @@ class SaveSyncRepositoryImpl @Inject constructor(
         ensureLocalStability: Boolean,
         onProgress: (String) -> Unit
     ): SyncSummaryResult = withContext(Dispatchers.IO) {
-        if (!storageRepo.isFolderConfigured() || !cloudRepo.isConfigured()) {
-            return@withContext SyncSummaryResult(0, 0, 0, emptyList())
-        }
-
-        val (_, games) = scanGames()
-        val scanWarning = storageRepo.consumeLastScanWarning()
-        val toUpload = games.filter { it.recommendation == SyncRecommendation.UPLOAD_TO_CLOUD }
-        val toDownload = games.filter { it.recommendation == SyncRecommendation.DOWNLOAD_FROM_CLOUD }
-
-        var uploaded = 0
-        var downloaded = 0
-        var deferred = 0
-        val errors = mutableListOf<String>()
-        if (!scanWarning.isNullOrBlank()) {
-            errors.add(scanWarning)
-        }
-
-        for (item in toUpload) {
-            val uploadTarget = if (ensureLocalStability) {
-                val initialLocal = item.localSave ?: continue
-                val now = System.currentTimeMillis()
-                val remainingCooldown = if (initialLocal.lastModifiedMs > 0L) {
-                    (ScheduledSyncScheduler.AUTO_UPLOAD_COOLDOWN_MS - (now - initialLocal.lastModifiedMs))
-                        .coerceIn(2_000L, ScheduledSyncScheduler.AUTO_UPLOAD_COOLDOWN_MS)
-                } else {
-                    2_000L
-                }
-                delay(remainingCooldown)
-                val recheckedLocal = storageRepo.scanSingleSave(item.titleId)
-                if (!ScheduledSyncScheduler.isLocalSaveStableForAutoUpload(
-                        initial = initialLocal,
-                        rechecked = recheckedLocal,
-                        nowMs = System.currentTimeMillis()
-                    )
-                ) {
-                    deferred++
-                    continue
-                }
-                item.copy(localSave = recheckedLocal)
-            } else {
-                item
-            }
-
-            onProgress("Subiendo ${uploadTarget.displayName} a Google Drive...")
-            uploadSingleGame(uploadTarget).fold(
-                onSuccess = { uploaded++ },
-                onFailure = { ex ->
-                    if (ex is CancellationException) throw ex
-                    errors.add("${uploadTarget.displayName}: ${ex.message}")
-                }
-            )
-        }
-
-        for (item in toDownload) {
-            onProgress("Descargando ${item.displayName} desde Google Drive...")
-            downloadSingleGame(item).fold(
-                onSuccess = { downloaded++ },
-                onFailure = { ex ->
-                    if (ex is CancellationException) throw ex
-                    errors.add("${item.displayName}: ${ex.message}")
-                }
-            )
-        }
-
-        SyncSummaryResult(
-            uploadedCount = uploaded,
-            downloadedCount = downloaded,
-            skippedCount = (games.size - (uploaded + downloaded + deferred)).coerceAtLeast(0),
-            errors = errors,
-            deferredCount = deferred
+        SaveSyncOperations.syncAllRecommended(
+            ensureLocalStability = ensureLocalStability,
+            storageRepo = storageRepo,
+            cloudRepo = cloudRepo,
+            scanForSync = { scanGamesWithDuplicates() },
+            uploadGame = ::uploadSingleGame,
+            downloadGame = ::downloadSingleGame,
+            onProgress = onProgress
         )
     }
 
@@ -178,7 +124,118 @@ class SaveSyncRepositoryImpl @Inject constructor(
     )
 }
 
+internal data class ScanForSyncResult(
+    val profileId: String,
+    val games: List<GameSyncItem>,
+    val staleDuplicateFileIds: List<String> = emptyList()
+)
+
 internal object SaveSyncOperations {
+
+    suspend fun syncAllRecommended(
+        ensureLocalStability: Boolean,
+        storageRepo: EdenStorageRepository,
+        cloudRepo: CloudSyncRepository,
+        scanForSync: suspend () -> ScanForSyncResult,
+        uploadGame: suspend (GameSyncItem) -> Result<Unit>,
+        downloadGame: suspend (GameSyncItem) -> Result<Unit>,
+        delayProvider: suspend (Long) -> Unit = { delay(it) },
+        nowProvider: () -> Long = { System.currentTimeMillis() },
+        onProgress: (String) -> Unit = {}
+    ): SyncSummaryResult {
+        if (!storageRepo.isFolderConfigured() || !cloudRepo.isConfigured()) {
+            return SyncSummaryResult(0, 0, 0, emptyList())
+        }
+
+        val scanResult = try {
+            scanForSync()
+        } catch (ex: Exception) {
+            if (ex is CancellationException) throw ex
+            val detail = ex.message?.takeIf { it.isNotBlank() } ?: "Error consultando Google Drive"
+            return SyncSummaryResult(
+                uploadedCount = 0,
+                downloadedCount = 0,
+                skippedCount = 0,
+                errors = listOf(detail)
+            )
+        }
+
+        val games = scanResult.games
+        val scanWarning = storageRepo.consumeLastScanWarning()
+        val toUpload = games.filter { it.recommendation == SyncRecommendation.UPLOAD_TO_CLOUD }
+        val toDownload = games.filter { it.recommendation == SyncRecommendation.DOWNLOAD_FROM_CLOUD }
+
+        var uploaded = 0
+        var downloaded = 0
+        var deferred = 0
+        val errors = mutableListOf<String>()
+        if (!scanWarning.isNullOrBlank()) {
+            errors.add(scanWarning)
+        }
+
+        for (item in toUpload) {
+            val uploadTarget = if (ensureLocalStability) {
+                val initialLocal = item.localSave ?: continue
+                val now = nowProvider()
+                val remainingCooldown = if (initialLocal.lastModifiedMs > 0L) {
+                    (ScheduledSyncScheduler.AUTO_UPLOAD_COOLDOWN_MS - (now - initialLocal.lastModifiedMs))
+                        .coerceIn(2_000L, ScheduledSyncScheduler.AUTO_UPLOAD_COOLDOWN_MS)
+                } else {
+                    2_000L
+                }
+                delayProvider(remainingCooldown)
+                val recheckedLocal = storageRepo.scanSingleSave(item.titleId)
+                if (!ScheduledSyncScheduler.isLocalSaveStableForAutoUpload(
+                        initial = initialLocal,
+                        rechecked = recheckedLocal,
+                        nowMs = nowProvider()
+                    )
+                ) {
+                    deferred++
+                    continue
+                }
+                item.copy(localSave = recheckedLocal)
+            } else {
+                item
+            }
+
+            onProgress("Subiendo ${uploadTarget.displayName} a Google Drive...")
+            uploadGame(uploadTarget).fold(
+                onSuccess = { uploaded++ },
+                onFailure = { ex ->
+                    if (ex is CancellationException) throw ex
+                    errors.add("${uploadTarget.displayName}: ${ex.message}")
+                }
+            )
+        }
+
+        for (item in toDownload) {
+            onProgress("Descargando ${item.displayName} desde Google Drive...")
+            downloadGame(item).fold(
+                onSuccess = { downloaded++ },
+                onFailure = { ex ->
+                    if (ex is CancellationException) throw ex
+                    errors.add("${item.displayName}: ${ex.message}")
+                }
+            )
+        }
+
+        if (scanResult.staleDuplicateFileIds.isNotEmpty()) {
+            try {
+                cloudRepo.trashRemoteFiles(scanResult.staleDuplicateFileIds)
+            } catch (ex: Exception) {
+                if (ex is CancellationException) throw ex
+            }
+        }
+
+        return SyncSummaryResult(
+            uploadedCount = uploaded,
+            downloadedCount = downloaded,
+            skippedCount = (games.size - (uploaded + downloaded + deferred)).coerceAtLeast(0),
+            errors = errors,
+            deferredCount = deferred
+        )
+    }
 
     suspend fun uploadSingleGame(
         item: GameSyncItem,

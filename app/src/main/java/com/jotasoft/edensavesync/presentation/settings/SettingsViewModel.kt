@@ -67,6 +67,6 @@ class SettingsViewModel @Inject constructor(
     }
 
     private fun resolveAppVersion(): String = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.3"
-    }.getOrDefault("1.0.3")
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.4"
+    }.getOrDefault("1.0.4")
 }

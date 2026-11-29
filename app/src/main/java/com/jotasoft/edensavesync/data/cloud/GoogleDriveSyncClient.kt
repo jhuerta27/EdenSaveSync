@@ -2,12 +2,16 @@ package com.jotasoft.edensavesync.data.cloud
 
 import android.net.Uri
 import android.util.Base64
-import com.jotasoft.edensavesync.data.mapper.DriveFileMapper
 import com.jotasoft.edensavesync.data.storage.AppPreferences
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.RemoteSaveGame
+import com.jotasoft.edensavesync.domain.model.RemoteSavesListing
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -24,6 +28,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,7 +44,15 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
         private const val SYNC_FOLDER_NAME = "EdenSaveSync"
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000
+        private const val LIST_PAGE_SIZE = 1000
+        private const val TRANSIENT_RETRY_DELAY_MS = 2_000L
+        const val MAX_DUPLICATES_TRASHED_PER_PASS = 100
+        private const val TRASH_CONCURRENCY = 4
     }
+
+    private class RetryableDriveHttpException(message: String) : IllegalStateException(message)
+
+    private val tokenLock = Any()
 
     @Volatile
     private var pendingOAuthCallback: CompletableDeferred<Uri>? = null
@@ -159,7 +172,7 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
         saveOAuthTokensFromResponse(responseText)
     }
 
-    private fun getValidAccessToken(forceRefresh: Boolean = false): String {
+    private fun getValidAccessToken(forceRefresh: Boolean = false): String = synchronized(tokenLock) {
         val now = System.currentTimeMillis()
         val currentToken = prefs.googleAccessToken
         val expiry = prefs.googleTokenExpiryMs
@@ -199,7 +212,7 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
             throw IllegalStateException("No se pudo renovar el token de Google Drive (${conn.responseCode}): $resp")
         }
 
-        return saveOAuthTokensFromResponse(resp)
+        saveOAuthTokensFromResponse(resp)
     }
 
     private fun saveOAuthTokensFromResponse(responseText: String): String {
@@ -226,7 +239,7 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
 
         var token = getValidAccessToken(forceRefresh = false)
         val query = "mimeType = 'application/vnd.google-apps.folder' and name = '$SYNC_FOLDER_NAME' and trashed = false"
-        val searchUrl = "$DRIVE_FILES_URL?q=${urlEncode(query)}&fields=files(id,name)&spaces=drive"
+        val searchUrl = "$DRIVE_FILES_URL?q=${urlEncode(query)}&fields=files(id,name)&orderBy=createdTime&spaces=drive"
         var searchConn = openConnection(url = searchUrl, method = "GET", token = token)
         var searchResp = readResponse(searchConn)
 
@@ -236,17 +249,19 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
             searchResp = readResponse(searchConn)
         }
 
-        if (searchConn.responseCode in 200..299) {
-            val files = JSONObject(searchResp).optJSONArray("files") ?: JSONArray()
-            if (files.length() > 0) {
-                val id = files.getJSONObject(0).getString("id")
-                prefs.driveFolderId = id
-                return@withContext id
-            }
-        } else if (searchConn.responseCode == 401) {
-            throw IllegalStateException(
-                "El Access Token temporal ha caducado (401). Vincula Google Drive con Login OAuth (Client ID) para que se renueve solo para siempre."
+        if (DriveListingHelper.isRetryableHttpCode(searchConn.responseCode)) {
+            throw RetryableDriveHttpException(
+                "Error temporal buscando carpeta en Google Drive (${searchConn.responseCode}): $searchResp"
             )
+        }
+
+        val existingFolderId = DriveListingHelper.parseFolderSearchResponse(
+            responseCode = searchConn.responseCode,
+            responseBody = searchResp
+        )
+        if (existingFolderId != null) {
+            prefs.driveFolderId = existingFolderId
+            return@withContext existingFolderId
         }
 
         val metadata = JSONObject().apply {
@@ -269,44 +284,136 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
         folderId
     }
 
-    suspend fun listRemoteSaves(): List<RemoteSaveGame> = withContext(Dispatchers.IO) {
-        var token = getValidAccessToken()
-        var folderId = ensureSyncFolderId()
+    suspend fun listRemoteSaves(): List<RemoteSaveGame> =
+        listRemoteSavesWithDuplicates().saves
 
-        fun buildListUrl(targetFolderId: String): String {
-            val query = "'$targetFolderId' in parents and trashed = false"
-            val fields = "files(id,name,size,modifiedTime,appProperties)"
-            return "$DRIVE_FILES_URL?q=${urlEncode(query)}&fields=${urlEncode(fields)}&pageSize=200"
-        }
-
-        var conn = openConnection(url = buildListUrl(folderId), method = "GET", token = token)
-        var resp = readResponse(conn)
-        if (conn.responseCode == 401 && canAutoRefresh()) {
-            token = getValidAccessToken(forceRefresh = true)
-            conn = openConnection(url = buildListUrl(folderId), method = "GET", token = token)
-            resp = readResponse(conn)
-        }
-        if (conn.responseCode == 404) {
-            folderId = ensureSyncFolderId(forceRefresh = true)
-            conn = openConnection(url = buildListUrl(folderId), method = "GET", token = token)
-            resp = readResponse(conn)
-        }
-        if (conn.responseCode !in 200..299) {
-            throw IllegalStateException("Error consultando Google Drive (${conn.responseCode}): $resp")
-        }
-
-        val files = JSONObject(resp).optJSONArray("files") ?: JSONArray()
-        val remoteByTitle = mutableMapOf<String, RemoteSaveGame>()
-
-        for (i in 0 until files.length()) {
-            val candidate = DriveFileMapper.fromJson(files.getJSONObject(i)) ?: continue
-            val existing = remoteByTitle[candidate.titleId]
-            if (existing == null || candidate.lastModifiedMs > existing.lastModifiedMs) {
-                remoteByTitle[candidate.titleId] = candidate
+    suspend fun listRemoteSavesWithDuplicates(): RemoteSavesListing = withContext(Dispatchers.IO) {
+        var lastError: Throwable? = null
+        for (attempt in 0..1) {
+            try {
+                return@withContext fetchRemoteSavesWithDuplicatesOnce()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt == 0) delay(TRANSIENT_RETRY_DELAY_MS)
+            } catch (e: RetryableDriveHttpException) {
+                lastError = e
+                if (attempt == 0) delay(TRANSIENT_RETRY_DELAY_MS)
             }
         }
+        throw lastError ?: IllegalStateException("Error consultando Google Drive")
+    }
 
-        remoteByTitle.values.sortedByDescending { it.lastModifiedMs }
+    private suspend fun fetchRemoteSavesWithDuplicatesOnce(): RemoteSavesListing {
+        var token = getValidAccessToken()
+        var folderId = ensureSyncFolderId()
+        var refreshedFolder = false
+
+        fun buildListUrl(targetFolderId: String, pageToken: String?): String {
+            val query = "'$targetFolderId' in parents and trashed = false"
+            val fields = "nextPageToken,files(id,name,size,modifiedTime,appProperties)"
+            val base = "$DRIVE_FILES_URL?q=${urlEncode(query)}&fields=${urlEncode(fields)}&pageSize=$LIST_PAGE_SIZE"
+            return if (pageToken.isNullOrBlank()) base else "$base&pageToken=${urlEncode(pageToken)}"
+        }
+
+        while (true) {
+            var restartFromRefreshedFolder = false
+            val allCandidates = DriveListingHelper.collectPaginatedPages { pageToken ->
+                var conn = openConnection(url = buildListUrl(folderId, pageToken), method = "GET", token = token)
+                var resp = readResponse(conn)
+                if (conn.responseCode == 401 && canAutoRefresh()) {
+                    token = getValidAccessToken(forceRefresh = true)
+                    conn = openConnection(url = buildListUrl(folderId, pageToken), method = "GET", token = token)
+                    resp = readResponse(conn)
+                }
+                if (conn.responseCode == 404 && !refreshedFolder) {
+                    refreshedFolder = true
+                    folderId = ensureSyncFolderId(forceRefresh = true)
+                    restartFromRefreshedFolder = true
+                    return@collectPaginatedPages DrivePageResult(items = emptyList(), nextPageToken = null)
+                }
+                if (DriveListingHelper.isRetryableHttpCode(conn.responseCode)) {
+                    throw RetryableDriveHttpException("Error temporal consultando Google Drive (${conn.responseCode}): $resp")
+                }
+                if (conn.responseCode !in 200..299) {
+                    throw IllegalStateException("Error consultando Google Drive (${conn.responseCode}): $resp")
+                }
+                DriveListingHelper.parseListingPage(resp)
+            }
+            if (restartFromRefreshedFolder) continue
+            return DriveListingHelper.selectLatestAndDuplicates(allCandidates)
+        }
+    }
+
+    suspend fun trashRemoteFiles(
+        fileIds: List<String>,
+        maxCount: Int = MAX_DUPLICATES_TRASHED_PER_PASS
+    ): Int = withContext(Dispatchers.IO) {
+        val targets = fileIds
+            .asSequence()
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(maxCount.coerceAtLeast(0))
+            .toList()
+        if (targets.isEmpty()) return@withContext 0
+
+        var trashedCount = 0
+        for (chunk in targets.chunked(TRASH_CONCURRENCY)) {
+            val shouldStopEarly = AtomicBoolean(false)
+            val results = coroutineScope {
+                chunk.map { fileId ->
+                    async {
+                        try {
+                            trashSingleFile(fileId)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: IOException) {
+                            shouldStopEarly.set(true)
+                            false
+                        } catch (_: RetryableDriveHttpException) {
+                            shouldStopEarly.set(true)
+                            false
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+                }.awaitAll()
+            }
+            trashedCount += results.count { it }
+            if (shouldStopEarly.get()) break
+        }
+        trashedCount
+    }
+
+    private fun trashSingleFile(fileId: String): Boolean {
+        val payload = "{\"trashed\":true}".toByteArray(Charsets.UTF_8)
+        val url = "$DRIVE_FILES_URL/$fileId"
+
+        fun execute(token: String): Pair<Int, String> {
+            val conn = openConnection(
+                url = url,
+                method = "PATCH",
+                token = token,
+                contentType = "application/json; charset=UTF-8"
+            )
+            conn.outputStream.use { it.write(payload) }
+            val resp = readResponse(conn)
+            return conn.responseCode to resp
+        }
+
+        var token = getValidAccessToken()
+        var (code, resp) = execute(token)
+        if (code == 401 && canAutoRefresh()) {
+            token = getValidAccessToken(forceRefresh = true)
+            val retried = execute(token)
+            code = retried.first
+            resp = retried.second
+        }
+        if (DriveListingHelper.isRetryableHttpCode(code)) {
+            throw RetryableDriveHttpException("Error temporal moviendo duplicado a papelera ($code): $resp")
+        }
+        return code in 200..299 || code == 404
     }
 
     suspend fun uploadSaveZip(
@@ -319,7 +426,7 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
         require(zipFile.exists() && zipFile.length() > 22L && localSave.fileCount > 0) {
             "No se puede subir una partida vacía sin archivos para ${localSave.titleId}"
         }
-        val token = getValidAccessToken()
+        var token = getValidAccessToken()
         val folderId = if (existingDriveFileId.isNullOrBlank()) ensureSyncFolderId() else ""
         val titleId = localSave.titleId.uppercase()
         val nowMs = System.currentTimeMillis()
@@ -351,38 +458,49 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
             "$DRIVE_UPLOAD_URL/$existingDriveFileId?uploadType=multipart&fields=id,name,size,modifiedTime,appProperties"
         }
 
-        val conn = openConnection(
-            url = targetUrl,
-            method = if (existingDriveFileId.isNullOrBlank()) "POST" else "PATCH",
-            token = token,
-            contentType = "multipart/related; boundary=$boundary"
-        )
+        fun executeUpload(authToken: String): Pair<Int, String> {
+            val conn = openConnection(
+                url = targetUrl,
+                method = if (existingDriveFileId.isNullOrBlank()) "POST" else "PATCH",
+                token = authToken,
+                contentType = "multipart/related; boundary=$boundary"
+            )
 
-        BufferedOutputStream(conn.outputStream).use { out ->
-            val metaPart = buildString {
-                append("--").append(boundary).append("\r\n")
-                append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
-                append(metadata.toString()).append("\r\n")
-                append("--").append(boundary).append("\r\n")
-                append("Content-Type: application/zip\r\n\r\n")
-            }
-            out.write(metaPart.toByteArray(Charsets.UTF_8))
-
-            BufferedInputStream(FileInputStream(zipFile)).use { input ->
-                val buffer = ByteArray(16 * 1024)
-                var read: Int
-                while (input.read(buffer).also { read = it } != -1) {
-                    out.write(buffer, 0, read)
+            BufferedOutputStream(conn.outputStream).use { out ->
+                val metaPart = buildString {
+                    append("--").append(boundary).append("\r\n")
+                    append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
+                    append(metadata.toString()).append("\r\n")
+                    append("--").append(boundary).append("\r\n")
+                    append("Content-Type: application/zip\r\n\r\n")
                 }
+                out.write(metaPart.toByteArray(Charsets.UTF_8))
+
+                BufferedInputStream(FileInputStream(zipFile)).use { input ->
+                    val buffer = ByteArray(16 * 1024)
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        out.write(buffer, 0, read)
+                    }
+                }
+
+                out.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+                out.flush()
             }
 
-            out.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
-            out.flush()
+            val resp = readResponse(conn)
+            return conn.responseCode to resp
         }
 
-        val resp = readResponse(conn)
-        if (conn.responseCode !in 200..299) {
-            throw IllegalStateException("Error subiendo partida a Google Drive (${conn.responseCode}): $resp")
+        var (code, resp) = executeUpload(token)
+        if (code == 401 && canAutoRefresh()) {
+            token = getValidAccessToken(forceRefresh = true)
+            val retried = executeUpload(token)
+            code = retried.first
+            resp = retried.second
+        }
+        if (code !in 200..299) {
+            throw IllegalStateException("Error subiendo partida a Google Drive ($code): $resp")
         }
 
         val createdId = JSONObject(resp).optString("id", existingDriveFileId.orEmpty())

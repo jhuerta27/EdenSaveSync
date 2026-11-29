@@ -4,6 +4,7 @@ import com.jotasoft.edensavesync.data.cloud.GoogleDriveSyncClient
 import com.jotasoft.edensavesync.data.storage.AppPreferences
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.RemoteSaveGame
+import com.jotasoft.edensavesync.domain.model.RemoteSavesListing
 import com.jotasoft.edensavesync.domain.repository.CloudSyncRepository
 import java.io.File
 import javax.inject.Inject
@@ -19,6 +20,12 @@ class CloudSyncRepositoryImpl @Inject constructor(
 
     override suspend fun listRemoteSaves(): List<RemoteSaveGame> =
         driveClient.listRemoteSaves()
+
+    override suspend fun listRemoteSavesWithDuplicates(): RemoteSavesListing =
+        driveClient.listRemoteSavesWithDuplicates()
+
+    override suspend fun trashRemoteFiles(fileIds: List<String>): Int =
+        driveClient.trashRemoteFiles(fileIds)
 
     override suspend fun uploadSaveZip(
         localSave: LocalSaveGame,
