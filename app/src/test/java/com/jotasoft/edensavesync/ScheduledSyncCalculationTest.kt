@@ -1,5 +1,6 @@
 package com.jotasoft.edensavesync
 
+import androidx.work.ExistingWorkPolicy
 import com.jotasoft.edensavesync.data.scheduler.ScheduledSyncScheduler
 import com.jotasoft.edensavesync.data.storage.AppPreferences
 import com.jotasoft.edensavesync.domain.model.BackgroundSyncMode
@@ -487,5 +488,45 @@ class ScheduledSyncCalculationTest {
             ScheduledSyncScheduler.calculateAutoPulseIntervalMs(isDeviceIdleMode = true)
         )
         assertFalse(ScheduledSyncScheduler.shouldWakeUpForAutoPulse(isDeviceIdleMode = true))
+    }
+
+    @Test
+    fun shouldRequestWorkerRetry_neverUsesWorkManagerBackoffInAutomaticMode() {
+        assertFalse(
+            ScheduledSyncScheduler.shouldRequestWorkerRetry(
+                mode = BackgroundSyncMode.AUTOMATIC,
+                succeeded = false
+            )
+        )
+        assertFalse(
+            ScheduledSyncScheduler.shouldRequestWorkerRetry(
+                mode = BackgroundSyncMode.AUTOMATIC,
+                succeeded = true
+            )
+        )
+        assertTrue(
+            ScheduledSyncScheduler.shouldRequestWorkerRetry(
+                mode = BackgroundSyncMode.SCHEDULED,
+                succeeded = false
+            )
+        )
+        assertFalse(
+            ScheduledSyncScheduler.shouldRequestWorkerRetry(
+                mode = BackgroundSyncMode.SCHEDULED,
+                succeeded = true
+            )
+        )
+    }
+
+    @Test
+    fun resolveOneTimeAutoSyncPolicy_replacesIdleQueueAndSkipsWhileRunning() {
+        assertEquals(
+            ExistingWorkPolicy.REPLACE,
+            ScheduledSyncScheduler.resolveOneTimeAutoSyncPolicy(isSyncRunning = false)
+        )
+        assertEquals(
+            null,
+            ScheduledSyncScheduler.resolveOneTimeAutoSyncPolicy(isSyncRunning = true)
+        )
     }
 }

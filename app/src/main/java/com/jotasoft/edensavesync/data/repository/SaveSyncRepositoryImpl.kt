@@ -178,8 +178,8 @@ internal object SaveSyncOperations {
                 val initialLocal = item.localSave ?: continue
                 val now = nowProvider()
                 val remainingCooldown = if (initialLocal.lastModifiedMs > 0L) {
-                    (ScheduledSyncScheduler.AUTO_UPLOAD_COOLDOWN_MS - (now - initialLocal.lastModifiedMs))
-                        .coerceIn(2_000L, ScheduledSyncScheduler.AUTO_UPLOAD_COOLDOWN_MS)
+                    (ScheduledSyncScheduler.AUTO_UPLOAD_COOLDOWN_MS - (now - initialLocal.lastModifiedMs) + 250L)
+                        .coerceIn(2_000L, ScheduledSyncScheduler.AUTO_UPLOAD_COOLDOWN_MS + 250L)
                 } else {
                     2_000L
                 }

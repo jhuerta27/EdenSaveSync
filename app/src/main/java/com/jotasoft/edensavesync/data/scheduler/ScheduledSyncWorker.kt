@@ -29,8 +29,9 @@ class ScheduledSyncWorker(
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        var scheduler: ScheduledSyncScheduler? = null
         try {
-            val scheduler = EntryPointAccessors.fromApplication(
+            scheduler = EntryPointAccessors.fromApplication(
                 applicationContext,
                 ScheduledSyncScheduler.SchedulerEntryPoint::class.java
             ).scheduler()
@@ -39,7 +40,12 @@ class ScheduledSyncWorker(
             if (ok) Result.success() else Result.retry()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Result.retry()
+            if (scheduler?.isAutomaticModeActive() == true) {
+                scheduler.scheduleNextAutoPulseAlarm()
+                Result.success()
+            } else {
+                Result.retry()
+            }
         }
     }
 }
