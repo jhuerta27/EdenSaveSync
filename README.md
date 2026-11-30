@@ -44,7 +44,23 @@ Peanuts Native (`dev.nxnative.android.peanuts`) guarda las partidas en `Android/
 
 Repite estos 3 pasos en tu otro dispositivo Android con la misma cuenta de Google y tus partidas quedarán siempre sincronizadas.
 
-> 💡 **Recomendación para la sincronización automática en segundo plano:** en los ajustes de Android (*Ajustes → Aplicaciones → Eden Save Sync → Batería*), selecciona el modo **Sin restricciones** (*Unrestricted*). Así evitarás que el sistema (especialmente One UI en Samsung u otros modos de ahorro de batería) retrase o suspenda las sincronizaciones automáticas en segundo plano.
+## 📌 Cosas importantes a tener en cuenta
+
+Para que la **sincronización automática en segundo plano** funcione de forma fiable en teléfonos y consolas portátiles Android, conviene tener en cuenta estos puntos:
+
+### 1. Batería en modo «Sin restricciones»
+En los ajustes de Android (*Ajustes → Aplicaciones → Eden Save Sync → Batería*), selecciona **Sin restricciones** (*Unrestricted*).
+- En modo *Optimizado* o *Restringido*, capas como **Samsung One UI**, **Xiaomi HyperOS** o las ROMs de consolas portátiles retrasan o suspenden los trabajos en segundo plano y pueden cerrar el proceso cuando juegas a títulos exigentes en RAM.
+
+### 2. Consolas portátiles Android (AYN Odin 2 Portal, etc.) — Bloquear la app en Recientes
+En consolas como **AYN Odin 2 Portal**, deslizar una aplicación para cerrarla desde **Recientes** (o pulsar *«Cerrar todo»*) hace que el launcher ejecute un **«Forzar detención»** del sistema.
+- En Android, una app forzada a detenerse pierde todas sus alarmas y tareas programadas y **no volverá a sincronizar en segundo plano** hasta que la abras de nuevo manualmente.
+- **Cómo evitarlo:**
+  1. Sal de **Eden Save Sync** con el botón **Home** en lugar de cerrarla deslizando desde Recientes.
+  2. Activa el **candado 🔒 (Bloquear)** sobre la tarjeta de **Eden Save Sync** en la vista de aplicaciones recientes, **o** añádela a la **lista blanca de apps en segundo plano** en los ajustes propios de la consola (p. ej. *Ajustes de Odin*).
+
+### 3. Shizuku tras reiniciar el dispositivo *(si usas Peanuts Native)*
+Si vinculaste **Peanuts Native** mediante **Shizuku**, recuerda que el servicio de Shizuku se detiene al reiniciar el dispositivo. Vuelve a iniciarlo mediante *Depuración inalámbrica* tras cada reinicio para que **Eden Save Sync** pueda seguir sincronizando tus partidas de Peanuts Native.
 
 ## ✨ Qué hace por ti
 

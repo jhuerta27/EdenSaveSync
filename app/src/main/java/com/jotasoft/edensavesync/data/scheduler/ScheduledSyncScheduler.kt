@@ -159,6 +159,12 @@ class ScheduledSyncScheduler @Inject constructor(
 
         fun shouldWakeUpForAutoPulse(isDeviceIdleMode: Boolean): Boolean = !isDeviceIdleMode
 
+        fun shouldRequestWorkerRetry(mode: BackgroundSyncMode, succeeded: Boolean): Boolean =
+            !succeeded && mode == BackgroundSyncMode.SCHEDULED
+
+        fun resolveOneTimeAutoSyncPolicy(isSyncRunning: Boolean): ExistingWorkPolicy? =
+            if (isSyncRunning) null else ExistingWorkPolicy.REPLACE
+
         fun errorSignatureFor(errors: List<String>): String =
             errors.joinToString("|") { it.trim() }.trim()
 
@@ -315,15 +321,17 @@ class ScheduledSyncScheduler @Inject constructor(
         }
     }
 
+    fun isAutomaticModeActive(): Boolean =
+        appPreferences.isScheduledSyncEnabled &&
+            appPreferences.backgroundSyncMode == BackgroundSyncMode.AUTOMATIC
+
     fun handleAutoPulseAlarm() {
-        if (!appPreferences.isScheduledSyncEnabled ||
-            appPreferences.backgroundSyncMode != BackgroundSyncMode.AUTOMATIC
-        ) {
+        if (!isAutomaticModeActive()) {
             cancelAutoPulseAlarmOnly()
             return
         }
         scheduleNextAutoPulseAlarm()
-        scheduleOneTimeAutoSync(delayMs = 0L, policy = ExistingWorkPolicy.KEEP)
+        scheduleOneTimeAutoSync(delayMs = 0L)
     }
 
     fun enqueueAutoSyncFromEvent(nowMs: Long = System.currentTimeMillis()) {
@@ -334,23 +342,23 @@ class ScheduledSyncScheduler @Inject constructor(
             lastCheckMs = appPreferences.lastAutoSyncCheckMs
         ) ?: return
 
+        scheduleNextAutoPulseAlarm()
         scheduleOneTimeAutoSync(
             delayMs = delayMs,
-            policy = ExistingWorkPolicy.KEEP,
             workName = EVENT_WORK_NAME
         )
     }
 
     private fun scheduleOneTimeAutoSync(
         delayMs: Long = 0L,
-        policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP,
-        workName: String = EVENT_WORK_NAME
+        workName: String = EVENT_WORK_NAME,
+        explicitPolicy: ExistingWorkPolicy? = null
     ) {
-        if (!appPreferences.isScheduledSyncEnabled ||
-            appPreferences.backgroundSyncMode != BackgroundSyncMode.AUTOMATIC
-        ) {
+        if (!isAutomaticModeActive()) {
             return
         }
+
+        val policy = explicitPolicy ?: resolveOneTimeAutoSyncPolicy(isSyncRunning = syncMutex.isLocked) ?: return
 
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -424,7 +432,8 @@ class ScheduledSyncScheduler @Inject constructor(
             if (requireExactTimeWindow) {
                 return true
             }
-            return executeAutoSyncCycle()
+            val succeeded = executeAutoSyncCycle()
+            return !shouldRequestWorkerRetry(mode = BackgroundSyncMode.AUTOMATIC, succeeded = succeeded)
         }
 
         if (requireExactTimeWindow && !isTimeMatchingSchedule(
@@ -467,8 +476,8 @@ class ScheduledSyncScheduler @Inject constructor(
             if (summary.deferredCount > 0) {
                 scheduleOneTimeAutoSync(
                     delayMs = AUTO_UNSTABLE_RETRY_DELAY_MS,
-                    policy = ExistingWorkPolicy.APPEND_OR_REPLACE,
-                    workName = RETRY_WORK_NAME
+                    workName = RETRY_WORK_NAME,
+                    explicitPolicy = ExistingWorkPolicy.REPLACE
                 )
             }
             if (summary.errors.isEmpty()) {
