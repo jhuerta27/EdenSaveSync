@@ -111,11 +111,14 @@ internal object PeanutsShizukuFileHelper {
         val normalized = titleId.uppercase()
         if (!savesDir.exists() && !savesDir.mkdirs()) return false
 
+        val timestamp = System.currentTimeMillis()
         // Extraer primero en un directorio temporal para no borrar la partida existente si el ZIP está corrupto o vacío
-        val stagingDir = File(savesDir, ".tmp_${normalized}_${System.currentTimeMillis()}")
+        val stagingDir = File(savesDir, ".tmp_${normalized}_$timestamp")
         if (!stagingDir.mkdirs()) return false
 
         var extractedFiles = 0
+        var displacedTargetDir: File? = null
+        var rollbackTargetDir: File? = null
         try {
             val canonicalStagingRoot = stagingDir.canonicalPath
             val canonicalStagingPrefix = canonicalStagingRoot + File.separator
@@ -166,29 +169,80 @@ internal object PeanutsShizukuFileHelper {
                 return false
             }
 
-            // Reemplazar la carpeta destino solo tras validar que la extracción fue íntegra
-            savesDir.listFiles()?.forEach { child ->
+            // Desplazar carpetas heredadas "<TITLE_ID> (...)" antes de colocar la nueva partida
+            val displacedLegacyDirs = mutableListOf<File>()
+            savesDir.listFiles()?.forEachIndexed { index, child ->
                 if (child.isDirectory && child.name.startsWith("$normalized (", ignoreCase = true)) {
-                    child.deleteRecursively()
+                    val legacyTrash = File(savesDir, ".edensync_old_legacy_${normalized}_${timestamp}_$index")
+                    if (child.renameTo(legacyTrash)) {
+                        displacedLegacyDirs.add(legacyTrash)
+                    } else {
+                        runCatching { child.deleteRecursively() }
+                    }
                 }
             }
+
             val targetTitleDir = findTitleDir(savesDir, normalized) ?: File(savesDir, normalized)
-            if (targetTitleDir.exists() && !targetTitleDir.deleteRecursively()) {
+            rollbackTargetDir = targetTitleDir
+            if (targetTitleDir.exists()) {
+                // Renombrar la carpeta existente en el mismo directorio padre antes de tocarla:
+                // Banana Native / Peanuts Native crean subcarpetas (p. ej. slot_00) con modo 2750
+                // (sin permiso de escritura de grupo para `shell`), lo que hace fallar deleteRecursively()
+                // a mitad de borrado. rename(2) dentro de `saves/` (2770) sí tiene éxito y permite rollback.
+                val candidateOldDir = File(savesDir, ".edensync_old_${normalized}_$timestamp")
+                if (targetTitleDir.renameTo(candidateOldDir)) {
+                    displacedTargetDir = candidateOldDir
+                } else if (!targetTitleDir.deleteRecursively()) {
+                    return false
+                }
+            }
+
+            val placed = stagingDir.renameTo(targetTitleDir) ||
+                stagingDir.copyRecursively(targetTitleDir, overwrite = true)
+
+            if (!placed) {
+                // Rollback: restaurar la partida original si falló la escritura de la nueva
+                displacedTargetDir?.let { oldDir ->
+                    if (targetTitleDir.exists()) {
+                        runCatching { targetTitleDir.deleteRecursively() }
+                    }
+                    if (!targetTitleDir.exists()) {
+                        oldDir.renameTo(targetTitleDir)
+                    }
+                }
                 return false
             }
-            if (stagingDir.renameTo(targetTitleDir)) {
-                return true
-            }
-            // Fallback por si renameTo falla entre puntos de montaje
-            if (!stagingDir.copyRecursively(targetTitleDir, overwrite = true)) {
-                return false
-            }
+
+            // Limpieza best-effort de las carpetas desplazadas; si contienen subcarpetas 2750
+            // que `shell` no puede borrar, se mueven a `.edensync_trash/` sin fallar la importación.
+            displacedTargetDir?.let { cleanupDisplacedDir(savesDir, it) }
+            displacedLegacyDirs.forEach { cleanupDisplacedDir(savesDir, it) }
             return true
         } catch (_: Exception) {
+            val restoreTo = rollbackTargetDir
+            val oldDir = displacedTargetDir
+            if (restoreTo != null && oldDir != null && !restoreTo.exists() && oldDir.exists()) {
+                runCatching { oldDir.renameTo(restoreTo) }
+            }
             return false
         } finally {
             if (stagingDir.exists()) {
                 stagingDir.deleteRecursively()
+            }
+        }
+    }
+
+    private fun cleanupDisplacedDir(savesDir: File, displacedDir: File) {
+        if (!displacedDir.exists()) return
+        if (runCatching { displacedDir.deleteRecursively() }.getOrDefault(false) && !displacedDir.exists()) {
+            return
+        }
+        // Si alguna subcarpeta interna carece de permiso g+w (p. ej. slot_00 con 2750 creado por
+        // Banana Native), agrupar el residuo oculto bajo `.edensync_trash/` para no ensuciar `saves/`.
+        runCatching {
+            val trashRoot = File(savesDir, ".edensync_trash")
+            if (trashRoot.exists() || trashRoot.mkdirs()) {
+                displacedDir.renameTo(File(trashRoot, displacedDir.name))
             }
         }
     }

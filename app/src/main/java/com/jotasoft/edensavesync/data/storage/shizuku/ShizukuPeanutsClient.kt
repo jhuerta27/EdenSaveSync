@@ -253,7 +253,7 @@ class ShizukuPeanutsClient @Inject constructor(
             .daemon(false)
             .processNameSuffix("peanuts_shizuku")
             .debuggable(false)
-            .version(1)
+            .version(2)
 
         withTimeout(SERVICE_BIND_TIMEOUT_MS) {
             suspendCancellableCoroutine { cont ->
