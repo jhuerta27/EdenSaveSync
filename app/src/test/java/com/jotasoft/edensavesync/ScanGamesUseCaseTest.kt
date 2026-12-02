@@ -1,5 +1,6 @@
 package com.jotasoft.edensavesync
 
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
 import com.jotasoft.edensavesync.domain.model.SyncRecommendation
 import com.jotasoft.edensavesync.domain.model.SyncSummaryResult
@@ -33,7 +34,7 @@ class ScanGamesUseCaseTest {
         override suspend fun uploadSingleGame(item: GameSyncItem): Result<Unit> = Result.success(Unit)
         override suspend fun downloadSingleGame(item: GameSyncItem): Result<Unit> = Result.success(Unit)
         override suspend fun restoreLatestBackup(item: GameSyncItem): Result<Unit> = Result.success(Unit)
-        override fun renameGame(titleId: String, customName: String) {}
+        override fun renameGame(titleId: String, customName: String, console: ConsolePlatform) {}
     }
 
     @Test

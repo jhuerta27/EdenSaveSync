@@ -3,6 +3,8 @@ package com.jotasoft.edensavesync.presentation.sync
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -35,11 +39,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -53,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jotasoft.edensavesync.R
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import com.jotasoft.edensavesync.domain.model.SyncRecommendation
@@ -65,67 +73,66 @@ import com.jotasoft.edensavesync.presentation.sync.components.OneTouchSyncHeroCa
 import com.jotasoft.edensavesync.presentation.sync.components.RenameGameDialog
 import com.jotasoft.edensavesync.presentation.sync.components.SetupStatusCard
 import com.jotasoft.edensavesync.presentation.sync.components.SyncSummaryBanner
+import com.jotasoft.edensavesync.presentation.sync.components.accentColor
+import com.jotasoft.edensavesync.presentation.sync.components.iconRes
+import com.jotasoft.edensavesync.presentation.sync.components.labelRes
 import com.jotasoft.edensavesync.ui.theme.AccentCyan
 import com.jotasoft.edensavesync.ui.theme.BgDark
 import com.jotasoft.edensavesync.ui.theme.BindGamepadScroll
+import com.jotasoft.edensavesync.ui.theme.CardBorder
+import com.jotasoft.edensavesync.ui.theme.CardDark
 import com.jotasoft.edensavesync.ui.theme.TextPrimary
 import com.jotasoft.edensavesync.ui.theme.TextSecondary
 import com.jotasoft.edensavesync.ui.theme.gamepadFocusable
+import kotlinx.coroutines.launch
 
 @Composable
 fun EdenSyncScreen(
     viewModel: EdenSyncViewModel,
-    onOpenEdenFolderIntent: (useEdenProvider: Boolean) -> Intent,
-    onOpenPeanutsFolderIntent: () -> Intent,
-    onConnectPeanutsWithShizuku: () -> Unit,
+    onOpenFolderIntent: (source: LocalSaveSource, useProvider: Boolean) -> Intent,
+    onConnectWithShizuku: (source: LocalSaveSource) -> Unit,
     onOpenBrowserAuthUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenSettings: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var pendingPickerSource by remember { mutableStateOf<LocalSaveSource?>(null) }
 
-    val edenFolderPickerLauncher = rememberLauncherForActivityResult(
+    val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        val source = pendingPickerSource
+        pendingPickerSource = null
         val treeUri = result.data?.data ?: return@rememberLauncherForActivityResult
+        if (source == null) return@rememberLauncherForActivityResult
         runCatching {
             context.contentResolver.takePersistableUriPermission(
                 treeUri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
         }
-        viewModel.onFolderSelected(LocalSaveSource.EDEN, treeUri)
-    }
-
-    val peanutsFolderPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val treeUri = result.data?.data ?: return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(
-                treeUri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-        }
-        viewModel.onFolderSelected(LocalSaveSource.PEANUTS_NATIVE, treeUri)
+        viewModel.onFolderSelected(source, treeUri)
     }
 
     EdenSyncContent(
         uiState = uiState,
         onPickFolderStandard = { source ->
-            when (source) {
-                LocalSaveSource.EDEN -> edenFolderPickerLauncher.launch(onOpenEdenFolderIntent(false))
-                LocalSaveSource.PEANUTS_NATIVE -> peanutsFolderPickerLauncher.launch(onOpenPeanutsFolderIntent())
-            }
+            pendingPickerSource = source
+            folderPickerLauncher.launch(onOpenFolderIntent(source, false))
         },
         onPickFolderProvider = { source ->
             when (source) {
-                LocalSaveSource.EDEN -> edenFolderPickerLauncher.launch(onOpenEdenFolderIntent(true))
-                LocalSaveSource.PEANUTS_NATIVE -> onConnectPeanutsWithShizuku()
+                LocalSaveSource.EDEN -> {
+                    pendingPickerSource = source
+                    folderPickerLauncher.launch(onOpenFolderIntent(source, true))
+                }
+                LocalSaveSource.PEANUTS_NATIVE,
+                LocalSaveSource.BANANA_NATIVE -> onConnectWithShizuku(source)
             }
         },
         onUnlinkFolder = viewModel::onUnlinkFolder,
+        onSelectConsoleFilter = viewModel::selectConsoleFilter,
         onRefresh = viewModel::refreshAll,
         onOpenSettings = onOpenSettings,
         onSyncAll = viewModel::syncAllRecommended,
@@ -148,12 +155,13 @@ fun EdenSyncContent(
     onPickFolderStandard: (LocalSaveSource) -> Unit,
     onPickFolderProvider: (LocalSaveSource) -> Unit,
     onUnlinkFolder: (LocalSaveSource) -> Unit,
+    onSelectConsoleFilter: (ConsolePlatform?) -> Unit,
     onRefresh: () -> Unit,
     onSyncAll: () -> Unit,
     onUploadSingle: (GameSyncItem) -> Unit,
     onDownloadSingle: (GameSyncItem) -> Unit,
     onRestoreBackup: (GameSyncItem) -> Unit,
-    onRenameGame: (String, String) -> Unit,
+    onRenameGame: (String, String, ConsolePlatform) -> Unit,
     onUpdateDeviceName: (String) -> Unit,
     onStartBrowserOAuth: () -> Unit,
     onDisconnectDrive: () -> Unit,
@@ -165,7 +173,20 @@ fun EdenSyncContent(
     var showDriveConfigDialog by remember { mutableStateOf(false) }
     var showDeviceNameDialog by remember { mutableStateOf(false) }
     var gameToRename by remember { mutableStateOf<GameSyncItem?>(null) }
+    var expandedConsoleKeys by rememberSaveable {
+        mutableStateOf(
+            if (uiState.hasAnyLocalFolder) {
+                emptyList()
+            } else {
+                ConsolePlatform.entries.map { it.storageKey }
+            }
+        )
+    }
+    val expandedConsoles = remember(expandedConsoleKeys) {
+        expandedConsoleKeys.mapNotNull(ConsolePlatform::fromStorageKey).toSet()
+    }
     val lazyListState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
 
     BindGamepadScroll(lazyListState)
 
@@ -214,7 +235,12 @@ fun EdenSyncContent(
     }
 
     val uploadPendingCount = uiState.games.count { it.recommendation == SyncRecommendation.UPLOAD_TO_CLOUD }
-    val downloadPendingCount = uiState.games.count { it.recommendation == SyncRecommendation.DOWNLOAD_FROM_CLOUD }
+    val downloadPendingCount = uiState.games.count {
+        it.recommendation == SyncRecommendation.DOWNLOAD_FROM_CLOUD &&
+            uiState.hasLocalFolderForConsole(it.console)
+    }
+    val visibleGames = uiState.filteredGames
+    val availableConsoles = uiState.availableGameConsoles
 
     val statusBannerText = uiState.statusBannerMessage?.asString()
     val syncProgressText = uiState.syncProgressMessage?.asString()
@@ -307,13 +333,18 @@ fun EdenSyncContent(
 
             item {
                 SetupStatusCard(
-                    edenConnected = uiState.edenFolderUri != null,
-                    peanutsConnected = uiState.peanutsFolderUri != null,
-                    peanutsViaShizuku = uiState.isPeanutsViaShizuku,
+                    folderUris = uiState.folderUris,
+                    expandedConsoles = expandedConsoles,
                     activeProfileId = uiState.activeProfileId,
                     driveConnected = uiState.isGoogleDriveConnected,
-                    onConfigureEdenClick = { activeFolderDialogSource = LocalSaveSource.EDEN },
-                    onConfigurePeanutsClick = { activeFolderDialogSource = LocalSaveSource.PEANUTS_NATIVE },
+                    onToggleConsoleExpanded = { console ->
+                        expandedConsoleKeys = if (console.storageKey in expandedConsoleKeys) {
+                            expandedConsoleKeys - console.storageKey
+                        } else {
+                            expandedConsoleKeys + console.storageKey
+                        }
+                    },
+                    onConfigureSourceClick = { source -> activeFolderDialogSource = source },
                     onConfigureDriveClick = { showDriveConfigDialog = true }
                 )
             }
@@ -330,6 +361,18 @@ fun EdenSyncContent(
                 )
             }
 
+            if (availableConsoles.size > 1) {
+                item {
+                    ConsoleFilterRow(
+                        totalGamesCount = uiState.games.size,
+                        consoles = availableConsoles,
+                        countByConsole = { console -> uiState.games.count { it.console == console } },
+                        selectedConsole = uiState.selectedConsoleFilter,
+                        onSelectConsole = onSelectConsoleFilter
+                    )
+                }
+            }
+
             item {
                 Row(
                     modifier = Modifier
@@ -339,7 +382,7 @@ fun EdenSyncContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = stringResource(R.string.section_detected_saves, uiState.games.size),
+                        text = stringResource(R.string.section_detected_saves, visibleGames.size),
                         color = TextPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 16.sp
@@ -362,21 +405,26 @@ fun EdenSyncContent(
                 }
             }
 
-            if (uiState.games.isEmpty() && !uiState.isScanning) {
+            if (visibleGames.isEmpty() && !uiState.isScanning) {
                 item {
                     EmptySavesPlaceholder(
                         hasFolder = uiState.hasAnyLocalFolder,
-                        onOpenEdenSetup = { activeFolderDialogSource = LocalSaveSource.EDEN },
-                        onOpenPeanutsSetup = { activeFolderDialogSource = LocalSaveSource.PEANUTS_NATIVE }
+                        onExpandConsoles = {
+                            expandedConsoleKeys = ConsolePlatform.entries.map { it.storageKey }
+                            coroutineScope.launch {
+                                lazyListState.animateScrollToItem(0)
+                            }
+                        }
                     )
                 }
             } else {
-                items(uiState.games, key = { it.titleId }) { item ->
+                items(visibleGames, key = { it.uniqueKey }) { item ->
                     GameItemCard(
                         item = item,
                         currentDeviceName = uiState.deviceName,
                         isBusy = uiState.isSyncing,
                         driveConnected = uiState.isGoogleDriveConnected,
+                        hasLocalFolderForConsole = uiState.hasLocalFolderForConsole(item.console),
                         onUploadClick = { onUploadSingle(item) },
                         onDownloadClick = { onDownloadSingle(item) },
                         onRestoreBackupClick = { onRestoreBackup(item) },
@@ -388,13 +436,9 @@ fun EdenSyncContent(
     }
 
     activeFolderDialogSource?.let { source ->
-        val isLinked = when (source) {
-            LocalSaveSource.EDEN -> uiState.edenFolderUri != null
-            LocalSaveSource.PEANUTS_NATIVE -> uiState.peanutsFolderUri != null
-        }
         EdenFolderSetupDialog(
             source = source,
-            isLinked = isLinked,
+            isLinked = uiState.isSourceLinked(source),
             onDismiss = { activeFolderDialogSource = null },
             onPickDirectAndroidData = {
                 activeFolderDialogSource = null
@@ -442,9 +486,92 @@ fun EdenSyncContent(
             item = target,
             onDismiss = { gameToRename = null },
             onSave = { newName ->
-                onRenameGame(target.titleId, newName)
+                onRenameGame(target.titleId, newName, target.console)
                 gameToRename = null
             }
         )
+    }
+}
+
+@Composable
+private fun ConsoleFilterRow(
+    totalGamesCount: Int,
+    consoles: List<ConsolePlatform>,
+    countByConsole: (ConsolePlatform) -> Int,
+    selectedConsole: ConsolePlatform?,
+    onSelectConsole: (ConsolePlatform?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item(key = "filter_all") {
+            ConsoleFilterPill(
+                label = stringResource(R.string.filter_console_all, totalGamesCount),
+                selected = selectedConsole == null,
+                accentColor = AccentCyan,
+                iconRes = null,
+                onClick = { onSelectConsole(null) }
+            )
+        }
+        items(consoles, key = { it.storageKey }) { console ->
+            val count = countByConsole(console)
+            ConsoleFilterPill(
+                label = stringResource(
+                    R.string.filter_console_item,
+                    stringResource(console.labelRes()),
+                    count
+                ),
+                selected = selectedConsole == console,
+                accentColor = console.accentColor(),
+                iconRes = console.iconRes(),
+                onClick = { onSelectConsole(console) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConsoleFilterPill(
+    label: String,
+    selected: Boolean,
+    accentColor: Color,
+    @DrawableRes iconRes: Int?,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    Surface(
+        onClick = onClick,
+        color = if (selected) accentColor.copy(alpha = 0.2f) else CardDark,
+        shape = shape,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) accentColor else CardBorder
+        ),
+        modifier = Modifier
+            .clip(shape)
+            .gamepadFocusable(shape = shape, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (iconRes != null) {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = null,
+                    tint = if (selected) accentColor else TextSecondary,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = label,
+                color = if (selected) accentColor else TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            )
+        }
     }
 }

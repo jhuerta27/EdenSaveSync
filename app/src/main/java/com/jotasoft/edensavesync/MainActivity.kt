@@ -84,9 +84,14 @@ class MainActivity : ComponentActivity() {
             EdenSaveSyncTheme {
                 AppNavigation(
                     viewModel = viewModel,
-                    onOpenEdenFolderIntent = storageManager::createOpenEdenFolderIntent,
-                    onOpenPeanutsFolderIntent = storageManager::createOpenPeanutsFolderIntent,
-                    onConnectPeanutsWithShizuku = ::connectPeanutsWithShizuku,
+                    onOpenFolderIntent = { source, useProvider ->
+                        when (source) {
+                            LocalSaveSource.EDEN -> storageManager.createOpenEdenFolderIntent(useProvider)
+                            LocalSaveSource.PEANUTS_NATIVE -> storageManager.createOpenPeanutsFolderIntent()
+                            LocalSaveSource.BANANA_NATIVE -> storageManager.createOpenBananaFolderIntent()
+                        }
+                    },
+                    onConnectWithShizuku = ::connectWithShizuku,
                     onOpenBrowserAuthUrl = { authUrl ->
                         runOnUiThread {
                             startActivity(Intent(Intent.ACTION_VIEW, authUrl.toUri()))
@@ -106,9 +111,11 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun connectPeanutsWithShizuku() {
+    private fun connectWithShizuku(source: LocalSaveSource) {
+        if (!ShizukuPeanutsClient.supportsShizuku(source)) return
         cancelShizukuPermissionListener?.invoke()
         cancelShizukuPermissionListener = null
+        val shizukuUri = ShizukuPeanutsClient.shizukuUriFor(source).toUri()
         when (shizukuPeanutsClient.checkStatus()) {
             ShizukuStatus.NOT_INSTALLED -> viewModel.showStatusError(R.string.msg_shizuku_not_installed)
             ShizukuStatus.NOT_RUNNING -> viewModel.showStatusError(R.string.msg_shizuku_not_running)
@@ -118,10 +125,7 @@ class MainActivity : ComponentActivity() {
                     if (!isDestroyed && !isFinishing) {
                         runOnUiThread {
                             if (granted) {
-                                vm.onFolderSelected(
-                                    LocalSaveSource.PEANUTS_NATIVE,
-                                    ShizukuPeanutsClient.SHIZUKU_PEANUTS_URI.toUri()
-                                )
+                                vm.onFolderSelected(source, shizukuUri)
                             } else {
                                 vm.showStatusError(R.string.msg_shizuku_permission_denied)
                             }
@@ -130,10 +134,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             ShizukuStatus.READY -> {
-                viewModel.onFolderSelected(
-                    LocalSaveSource.PEANUTS_NATIVE,
-                    ShizukuPeanutsClient.SHIZUKU_PEANUTS_URI.toUri()
-                )
+                viewModel.onFolderSelected(source, shizukuUri)
             }
         }
     }

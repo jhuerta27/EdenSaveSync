@@ -1,13 +1,17 @@
 package com.jotasoft.edensavesync.data.mapper
 
 import com.jotasoft.edensavesync.data.cloud.model.DriveFileMetadata
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.RemoteSaveGame
 import org.json.JSONObject
 import java.time.Instant
 
 object DriveFileMapper {
 
-    fun fromJson(fileObj: JSONObject): RemoteSaveGame? {
+    fun fromJson(
+        fileObj: JSONObject,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
+    ): RemoteSaveGame? {
         val propsObj = fileObj.optJSONObject("appProperties")
         val appProps = if (propsObj != null) {
             buildMap {
@@ -26,10 +30,13 @@ object DriveFileMapper {
             sizeBytes = fileObj.optLong("size", 0L),
             appProperties = appProps
         )
-        return toRemoteSaveGame(metadata)
+        return toRemoteSaveGame(metadata, console)
     }
 
-    fun toRemoteSaveGame(metadata: DriveFileMetadata): RemoteSaveGame? {
+    fun toRemoteSaveGame(
+        metadata: DriveFileMetadata,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
+    ): RemoteSaveGame? {
         if (!metadata.name.endsWith(".zip", ignoreCase = true)) return null
 
         val props = metadata.appProperties.ifEmpty { metadata.properties }
@@ -63,7 +70,8 @@ object DriveFileMapper {
             fileCount = fileCount,
             contentHash = contentHash,
             sourceDeviceName = sourceDevice,
-            uploadedAtMs = uploadedAtMs
+            uploadedAtMs = uploadedAtMs,
+            console = console
         )
     }
 }

@@ -1,6 +1,8 @@
 package com.jotasoft.edensavesync
 
 import com.jotasoft.edensavesync.data.storage.shizuku.PeanutsShizukuFileHelper
+import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuPeanutsClient
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -118,5 +120,90 @@ class PeanutsShizukuFileHelperTest {
         assertEquals(1, scanned.size)
         assertEquals(titleId, scanned.first().titleId)
         assertEquals(newerFile.length(), scanned.first().totalSizeBytes)
+    }
+
+    @Test
+    fun bananaNative_scansAndRoundTripsAsSwitch2_withCorrectPackagePath() {
+        assertEquals(
+            "/storage/emulated/0/Android/data/dev.bananative.android/files/saves",
+            ShizukuPeanutsClient.savesPathFor(LocalSaveSource.BANANA_NATIVE)
+        )
+        assertEquals(
+            "shizuku://dev.bananative.android/files/saves",
+            ShizukuPeanutsClient.shizukuUriFor(LocalSaveSource.BANANA_NATIVE)
+        )
+
+        val bananaSavesDir = tempFolder.newFolder("banana", "saves")
+        val switch2TitleId = "0400ABCD12340000"
+        val gameDir = File(bananaSavesDir, switch2TitleId).apply { mkdirs() }
+        File(gameDir, "slot0.sav").writeText("switch2-save-data")
+
+        val scanned = PeanutsShizukuFileHelper.scanSaves(bananaSavesDir, LocalSaveSource.BANANA_NATIVE)
+        assertEquals(1, scanned.size)
+        assertEquals(LocalSaveSource.BANANA_NATIVE, scanned.first().source)
+        assertEquals(ConsolePlatform.SWITCH_2, scanned.first().console)
+
+        val json = PeanutsShizukuFileHelper.toJsonArray(scanned)
+        val decoded = PeanutsShizukuFileHelper.fromJsonArray(json, LocalSaveSource.BANANA_NATIVE)
+        assertEquals(1, decoded.size)
+        assertEquals(LocalSaveSource.BANANA_NATIVE, decoded.first().source)
+        assertEquals(ConsolePlatform.SWITCH_2, decoded.first().console)
+        assertEquals(scanned.first().contentHash, decoded.first().contentHash)
+    }
+
+    @Test
+    fun importTitleSaveFromZip_succeedsWhenExistingSaveHasNonWritableSubdirectory() {
+        val switch2TitleId = "0400486024DEC000"
+        val savesDir = tempFolder.newFolder("banana_ro_subdir", "saves")
+        val existingDir = File(savesDir, switch2TitleId).apply { mkdirs() }
+        File(existingDir, "account.sav").writeText("old-account")
+        val readOnlySlotDir = File(existingDir, "slot_00").apply { mkdirs() }
+        val readOnlySlotFile = File(readOnlySlotDir, "progress.sav").apply {
+            writeText("old-progress")
+        }
+
+        // Preparar un ZIP con una partida más reciente (p. ej. subida desde otro dispositivo)
+        val incomingZip = File(tempFolder.root, "incoming_oot.zip")
+        ZipOutputStream(FileOutputStream(incomingZip)).use { zos ->
+            zos.putNextEntry(ZipEntry("account.sav"))
+            zos.write("new-account".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("option.sav"))
+            zos.write("new-options".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("slot_00/progress.sav"))
+            zos.write("new-progress-slot0".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("slot_03/progress.sav"))
+            zos.write("new-progress-slot3".toByteArray())
+            zos.closeEntry()
+        }
+
+        // Simular permiso 2750 en slot_00/ (sin permiso de escritura para el proceso Shizuku)
+        assertTrue(readOnlySlotFile.setWritable(false, false))
+        assertTrue(readOnlySlotDir.setWritable(false, false))
+        try {
+            val imported = PeanutsShizukuFileHelper.importTitleSaveFromZip(
+                savesDir = savesDir,
+                titleId = switch2TitleId,
+                sourceZipFile = incomingZip
+            )
+            assertTrue(imported)
+
+            val updatedDir = File(savesDir, switch2TitleId)
+            assertEquals("new-account", File(updatedDir, "account.sav").readText())
+            assertEquals("new-options", File(updatedDir, "option.sav").readText())
+            assertEquals("new-progress-slot0", File(updatedDir, "slot_00/progress.sav").readText())
+            assertEquals("new-progress-slot3", File(updatedDir, "slot_03/progress.sav").readText())
+
+            // El escaneo ignora .edensync_trash / .edensync_old_* y solo ve la partida nueva
+            val scanned = PeanutsShizukuFileHelper.scanSaves(savesDir, LocalSaveSource.BANANA_NATIVE)
+            assertEquals(1, scanned.size)
+            assertEquals(switch2TitleId, scanned.first().titleId)
+            assertEquals(4, scanned.first().fileCount)
+        } finally {
+            // Restaurar permisos recursivamente para que TemporaryFolder pueda limpiar al final del test
+            savesDir.walkBottomUp().forEach { it.setWritable(true, false) }
+        }
     }
 }

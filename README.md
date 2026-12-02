@@ -1,10 +1,24 @@
 # Eden Save Sync 🔄🎮
 
-**Sincroniza automáticamente tus partidas de Eden y Peanuts Native entre todos tus dispositivos Android usando tu propio Google Drive.**
+**Guarda en la nube y sincroniza automáticamente tus partidas entre todos tus dispositivos Android a través de distintos emuladores, aplicaciones y consolas usando tu propio Google Drive.**
 
-Empieza una partida en tu teléfono, tablet o consola portátil Android —ya sea en **Eden** o en **Peanuts Native**— y continúala exactamente donde la dejaste en otro dispositivo o emulador — **sin cables, sin PC, sin root y sin servidores externos**.
+Empieza una partida en tu teléfono, plegable, tablet o consola portátil Android y continúala exactamente donde la dejaste en otro dispositivo o emulador — **sin cables, sin PC, sin root y sin servidores externos**.
 
 > Compatible con cualquier teléfono, plegable, tablet o consola portátil Android (con soporte completo para pantalla táctil y mando/gamepad).
+
+## 🎮 Consolas y aplicaciones soportadas
+
+La aplicación organiza tus carpetas locales por plataforma y separa automáticamente las partidas en subcarpetas dentro de Google Drive:
+
+| Consola | Emulador / Aplicación | Paquete Android | Método de acceso | Subcarpeta en Drive |
+| :--- | :--- | :--- | :--- | :--- |
+| **Nintendo Switch** | **Eden** *(y variantes compatibles)* | `dev.eden.eden_emulator` | Proveedor nativo de documentos / SAF | `EdenSaveSync/Switch/` |
+| **Nintendo Switch** | **Peanuts Native** | `dev.nxnative.android.peanuts` | Shizuku *(Android 11+)* / SAF directo | `EdenSaveSync/Switch/` |
+| **Nintendo Switch 2** | **Banana Native** | `dev.bananative.android` | Shizuku *(Android 11+)* / SAF directo | `EdenSaveSync/Switch 2/` |
+
+- Los emuladores y aplicaciones de la **misma consola** (por ejemplo, **Eden** y **Peanuts Native** en Switch) sincronizan y replican sus partidas entre sí de forma unificada.
+- Las partidas de **consolas distintas** (por ejemplo, **Switch** y **Switch 2**) se mantienen completamente aisladas tanto en Google Drive como en las copias de seguridad locales.
+- La arquitectura está preparada para incorporar en el futuro nuevas consolas y emuladores así como más proveedores de almacenamiento remoto.
 
 ## 📸 Capturas de pantalla
 
@@ -16,33 +30,42 @@ Empieza una partida en tu teléfono, tablet o consola portátil Android —ya se
 
 ### 1. Descarga e instala la app
 1. Ve a la sección [**Releases**](https://github.com/jhuerta27/EdenSaveSync/releases) de este repositorio y descarga el último archivo `.apk`.
-2. Ábrelo en tu dispositivo Android para instalarlo *(requiere Android 8.0 o superior y tener **Eden**, **Peanuts Native** o ambos instalados)*.
+2. Ábrelo en tu dispositivo Android para instalarlo *(requiere Android 8.0 o superior y tener instalada al menos una de las aplicaciones o emuladores soportados)*.
 
 ### 2. Vincula tus carpetas de partidas locales
-Puedes vincular **solo Eden**, **solo Peanuts Native** o **ambos a la vez** (necesitas al menos uno vinculado):
+En la sección **CARPETAS LOCALES**, despliega las plataformas que utilices en ese dispositivo y vincula las carpetas que necesites (basta con vincular al menos una):
 
-#### Carpeta de Eden
-1. En la columna **LOCAL**, toca en **«Eden»**.
+#### Nintendo Switch → Eden
+1. Despliega **Switch** y toca en **«Eden»**.
 2. En el selector de archivos de Android:
    - **En Android 14, 15 o 16 (recomendado)**: abre el menú lateral (`☰`), elige **Eden**, entra en `nand → user → save` y pulsa **«Usar esta carpeta»**.
    - **En consolas Android o rutas personalizadas**: también puedes seleccionar directamente `Android/data/dev.eden.eden_emulator/files/nand/user/save`.
 
-#### Carpeta de Peanuts Native *(requiere Shizuku en Android 11+)*
+#### Nintendo Switch → Peanuts Native *(requiere Shizuku en Android 11+)*
 Peanuts Native (`dev.nxnative.android.peanuts`) guarda las partidas en `Android/data/dev.nxnative.android.peanuts/files/saves/` y actualmente no expone un proveedor de documentos (`DocumentsProvider`). Como Android 11+ restringe el acceso a `Android/data/` desde el selector de archivos, **es necesario usar [Shizuku](https://shizuku.rikka.app/)** en teléfonos Android 11–16 (como Samsung Galaxy):
 
 1. Instala la app **Shizuku** e iníciala desde el propio móvil usando **Depuración inalámbrica** *(sin root ni PC)*.
-2. En **Eden Save Sync**, toca en **«Peanuts Native»** dentro de la columna **LOCAL**.
+2. En **Eden Save Sync**, despliega **Switch** y toca en **«Peanuts Native»**.
 3. Pulsa **«Conectar con Shizuku»** y acepta el permiso en el diálogo de Shizuku. La app quedará vinculada automáticamente como **«Vinculada (Shizuku)»**.
 4. *(Alternativa)* En consolas Android sin restricción en `Android/data` o si usas una carpeta personalizada, puedes utilizar el botón **«Abrir carpeta saves o personalizada»** (selector SAF).
 
-> **Nota:** Si reinicias el dispositivo, recuerda volver a iniciar Shizuku mediante Depuración inalámbrica antes de sincronizar partidas de Peanuts Native.
+#### Nintendo Switch 2 → Banana Native *(requiere Shizuku en Android 11+)*
+Banana Native (`dev.bananative.android`) guarda las partidas de Switch 2 en `Android/data/dev.bananative.android/files/saves/` con el mismo modelo de acceso que Peanuts Native:
 
-### 3. Conecta tu Google Drive y sincroniza
-1. En la columna **REMOTO**, toca en **«Google Drive»** y pulsa **«Iniciar sesión con Google»**.
+1. Con **Shizuku** iniciado mediante **Depuración inalámbrica**, despliega **Switch 2** dentro de **CARPETAS LOCALES** y toca en **«Banana Native»**.
+2. Pulsa **«Conectar con Shizuku»** (reutiliza el mismo permiso de Shizuku si ya lo concediste).
+3. *(Alternativa)* En dispositivos sin restricción sobre `Android/data` o con ruta personalizada, también puedes vincularla mediante **SAF directo**.
+
+> **Nota:** Si reinicias el dispositivo, recuerda volver a iniciar Shizuku mediante Depuración inalámbrica antes de sincronizar partidas de Peanuts Native o Banana Native.
+
+### 3. Conecta Google Drive y sincroniza
+1. En la sección **CARPETAS REMOTAS**, toca en **«Google Drive»** y pulsa **«Iniciar sesión con Google»**.
 2. Elige tu cuenta de Google en el navegador y acepta el permiso. Volverás automáticamente a la app.
 3. Pulsa **«Sincronizar ahora»** para subir o descargar todas tus partidas en un solo toque.
 
 Repite estos 3 pasos en tu otro dispositivo Android con la misma cuenta de Google y tus partidas quedarán siempre sincronizadas.
+
+> **Migración automática desde versiones anteriores:** Si ya usabas versiones previas de Eden Save Sync con partidas de Switch guardadas directamente en `EdenSaveSync/`, la app las mueve automáticamente a `EdenSaveSync/Switch/` mediante cambio de carpeta padre en Google Drive, **sin borrar nunca ninguna partida existente**.
 
 ## 📌 Cosas importantes a tener en cuenta
 
@@ -59,18 +82,21 @@ En consolas como **AYN Odin 2 Portal**, deslizar una aplicación para cerrarla d
   1. Sal de **Eden Save Sync** con el botón **Home** en lugar de cerrarla deslizando desde Recientes.
   2. Activa el **candado 🔒 (Bloquear)** sobre la tarjeta de **Eden Save Sync** en la vista de aplicaciones recientes, **o** añádela a la **lista blanca de apps en segundo plano** en los ajustes propios de la consola (p. ej. *Ajustes de Odin*).
 
-### 3. Shizuku tras reiniciar el dispositivo *(si usas Peanuts Native)*
-Si vinculaste **Peanuts Native** mediante **Shizuku**, recuerda que el servicio de Shizuku se detiene al reiniciar el dispositivo. Vuelve a iniciarlo mediante *Depuración inalámbrica* tras cada reinicio para que **Eden Save Sync** pueda seguir sincronizando tus partidas de Peanuts Native.
+### 3. Shizuku tras reiniciar el dispositivo *(si usas Peanuts Native o Banana Native)*
+Si vinculaste **Peanuts Native** o **Banana Native** mediante **Shizuku**, recuerda que el servicio de Shizuku se detiene al reiniciar el dispositivo. Vuelve a iniciarlo mediante *Depuración inalámbrica* tras cada reinicio para que **Eden Save Sync** pueda seguir accediendo a esas carpetas.
 
 ## ✨ Qué hace por ti
 
-- **☁️ Tu nube, tus partidas**: Guarda tus partidas comprimidas en una carpeta llamada `EdenSaveSync` dentro de **tu propio Google Drive**.
-- **🔁 Sincronización unificada entre Eden y Peanuts Native**:
-  - **Al subir**: detecta automáticamente la partida más reciente de cada juego (hayas jugado en Eden o en Peanuts Native), la sube a Google Drive y, si tienes ambos vinculados, la replica automáticamente en la otra carpeta local.
-  - **Al descargar y restaurar backups**: escribe la partida en todas las carpetas locales vinculadas (Eden y/o Peanuts Native) para mantenerlas siempre igualadas.
-- **🧠 Detecta automáticamente qué partida es más reciente**: Compara el contenido real (huella SHA-256) y la fecha de guardado para decirte qué conviene subir y qué conviene descargar.
-- **🔀 Compatible aunque cada dispositivo tenga un perfil distinto**: Cada instalación de Eden crea un identificador de perfil diferente; la app los adapta automáticamente al sincronizar para que el emulador reconozca tus partidas sin hacer nada manual.
-- **🛡️ Copias de seguridad automáticas antes de sobrescribir**: Antes de reemplazar una partida en tu dispositivo, guarda automáticamente un respaldo local (conserva los últimos 5 por juego) que puedes restaurar en 1 toque si lo necesitas.
+- **☁️ Tu nube, organizada por consola**: Guarda tus partidas comprimidas dentro de **tu propio Google Drive**, separadas en subcarpetas por plataforma (`EdenSaveSync/Switch/`, `EdenSaveSync/Switch 2/`, etc.).
+- **🧩 Interfaz multiconsola clara y escalable**:
+  - Panel superior diferenciado en **Carpetas remotas** (con el logo de Google Drive) y **Carpetas locales** agrupadas por consola en secciones **desplegables** con el logo de cada consola y el icono original de cada emulador instalado.
+  - **Filtros por consola** (`Todas`, `Switch`, `Switch 2`, …) y distintivo visual de plataforma en cada tarjeta de juego.
+- **🔁 Sincronización unificada dentro de cada consola (y aislada entre consolas)**:
+  - **Entre emuladores de una misma consola** (p. ej. **Eden** ↔ **Peanuts Native**): al subir, detecta automáticamente la partida más reciente, la sube a Drive y la replica en la otra carpeta local; al descargar o restaurar backups, actualiza ambas carpetas.
+  - **Entre consolas distintas** (p. ej. **Switch** vs **Switch 2**): cada plataforma mantiene sus propias partidas, respaldos y registros sin interferencias ni mezclas.
+- **🧠 Detecta automáticamente qué partida es más reciente**: Compara el contenido real (huella SHA-256) y la fecha de guardado para saber qué conviene subir y qué conviene descargar.
+- **🔀 Compatible aunque cada dispositivo tenga un perfil distinto**: En emuladores con perfiles UUID como Eden, la app los adapta automáticamente al sincronizar para que el emulador reconozca tus partidas sin intervención manual.
+- **🛡️ Copias de seguridad automáticas antes de sobrescribir**: Antes de reemplazar una partida en tu dispositivo, guarda automáticamente un respaldo local aislado por consola y juego (conserva los últimos 5 por juego) que puedes restaurar en 1 toque si lo necesitas.
 - **⏰ Sincronización automática en segundo plano**: Desde **Ajustes (⚙️)** puedes activar el modo **Automático** (comprueba cambios aproximadamente cada **3 minutos** mientras el dispositivo está activo, además de al bloquear, desbloquear o volver a la app, sin despertar la CPU en reposo nocturno) o el modo **Por hora** (una vez al día a la hora elegida), con notificación opcional del resultado. Para máxima fiabilidad, se recomienda configurar la batería de la app como **Sin restricciones** en los ajustes de Android.
 - **🎮 Preparada para mando y pantalla táctil**: Navega cómodamente tanto con el dedo como con el D-pad / joysticks de tu consola portátil.
 - **📋 Nombres de juegos automáticos**: Reconoce los títulos automáticamente y además te permite renombrar cualquier juego a tu gusto.
@@ -79,16 +105,16 @@ Si vinculaste **Peanuts Native** mediante **Shizuku**, recuerda que el servicio 
 
 - **Cada usuario usa su propia cuenta de Google Drive**: Nadie más tiene acceso a tus partidas ni hay ningún servidor intermedio.
 - **Permiso mínimo (`drive.file`)**: La app solo puede ver y gestionar los archivos que ella misma crea dentro de la carpeta `EdenSaveSync`; no puede leer ni tocar ningún otro archivo de tu Google Drive.
-- **Acceso Shizuku acotado**: Cuando se usa Shizuku para Peanuts Native, el servicio únicamente accede a la carpeta de guardados `Android/data/dev.nxnative.android.peanuts/files/saves/`.
+- **Acceso Shizuku acotado**: Cuando se usa Shizuku, el servicio únicamente accede a las carpetas de guardados configuradas (`Android/data/dev.nxnative.android.peanuts/files/saves/` y `Android/data/dev.bananative.android/files/saves/`).
 - Consulta todos los detalles en nuestra [Política de Privacidad](PRIVACY.md).
 
 ## 🛠️ Catálogo de juegos
 
-La app incluye un catálogo offline empaquetado en [`app/src/main/assets/titles.json`](app/src/main/assets/titles.json) y se actualiza automáticamente desde este mismo archivo en el repositorio de GitHub para reconocer nuevos Title IDs sin tener que actualizar el APK.
+La app incluye catálogos offline separados por plataforma en [`app/src/main/assets/catalogs/`](app/src/main/assets/catalogs/) (`switch.json`, `switch_2.json`, etc.) y descarga automáticamente las actualizaciones de las consolas que utilices desde esos mismos archivos en GitHub para reconocer nuevos títulos sin tener que actualizar el APK.
 
 ## ⚠️ Aviso Legal
 
-**Eden Save Sync** es una herramienta comunitaria de código abierto sin ninguna afiliación, patrocinio ni respaldo por parte de **Nintendo Co., Ltd.**, del equipo de desarrollo del emulador **Eden** ni de **Peanuts Native**.
+**Eden Save Sync** es una herramienta comunitaria de código abierto sin ninguna afiliación, patrocinio ni respaldo por parte de **Nintendo Co., Ltd.**, del equipo de desarrollo del emulador **Eden**, ni de los desarrolladores de **Peanuts Native** o **Banana Native**.
 
 Este proyecto **no incluye, aloja ni distribuye ROMs, juegos, firmware ni claves criptográficas**. Su único propósito es facilitar la copia de seguridad y sincronización de archivos de partidas guardadas propiedad del usuario entre sus propios dispositivos.
 

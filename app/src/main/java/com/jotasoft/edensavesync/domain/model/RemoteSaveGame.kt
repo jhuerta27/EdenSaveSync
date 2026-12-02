@@ -9,5 +9,6 @@ data class RemoteSaveGame(
     val fileCount: Int,
     val contentHash: String,
     val sourceDeviceName: String,
-    val uploadedAtMs: Long
+    val uploadedAtMs: Long,
+    val console: ConsolePlatform = ConsolePlatform.SWITCH
 )

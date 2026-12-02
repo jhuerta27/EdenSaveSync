@@ -4,6 +4,7 @@ import com.jotasoft.edensavesync.data.cloud.DriveListingHelper
 import com.jotasoft.edensavesync.data.cloud.DrivePageResult
 import com.jotasoft.edensavesync.data.repository.SaveSyncOperations
 import com.jotasoft.edensavesync.data.repository.ScanForSyncResult
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
@@ -31,11 +32,11 @@ class DriveSyncReliabilityTest {
         override fun getFolderUriString(source: LocalSaveSource): String = "shizuku://fake"
         override fun setFolderUriString(uriString: String?, source: LocalSaveSource) {}
         override suspend fun scanLocalSaves(): Pair<String, List<LocalSaveGame>> = "" to emptyList()
-        override suspend fun scanSingleSave(titleId: String): LocalSaveGame? = scanSingleSaveResult
-        override suspend fun exportSaveToZip(titleId: String, destZipFile: File, preferredSource: LocalSaveSource?): Boolean = true
-        override suspend fun importSaveFromZip(titleId: String, srcZipFile: File, targets: Set<LocalSaveSource>): Result<Unit> = Result.success(Unit)
-        override suspend fun restoreLatestBackup(titleId: String): Result<Unit> = Result.success(Unit)
-        override fun getLocalBackupCount(titleId: String): Int = 0
+        override suspend fun scanSingleSave(titleId: String, console: ConsolePlatform): LocalSaveGame? = scanSingleSaveResult
+        override suspend fun exportSaveToZip(titleId: String, destZipFile: File, preferredSource: LocalSaveSource?, console: ConsolePlatform): Boolean = true
+        override suspend fun importSaveFromZip(titleId: String, srcZipFile: File, targets: Set<LocalSaveSource>, console: ConsolePlatform): Result<Unit> = Result.success(Unit)
+        override suspend fun restoreLatestBackup(titleId: String, console: ConsolePlatform): Result<Unit> = Result.success(Unit)
+        override fun getLocalBackupCount(titleId: String, console: ConsolePlatform): Int = 0
     }
 
     private class FakeCloudRepo : CloudSyncRepository {
@@ -43,7 +44,10 @@ class DriveSyncReliabilityTest {
         var trashError: Throwable? = null
 
         override fun isConfigured(): Boolean = true
-        override suspend fun listRemoteSaves(): List<RemoteSaveGame> = emptyList()
+        override suspend fun listRemoteSaves(
+            consoles: Set<ConsolePlatform>,
+            createMissingConsoleFolders: Boolean
+        ): List<RemoteSaveGame> = emptyList()
         override suspend fun trashRemoteFiles(fileIds: List<String>): Int {
             trashError?.let { throw it }
             trashedBatches.add(fileIds)
@@ -284,5 +288,92 @@ class DriveSyncReliabilityTest {
         assertEquals(0, summary.uploadedCount)
         assertEquals(0, summary.downloadedCount)
         assertTrue(summary.errors.isEmpty())
+    }
+
+    @Test
+    fun selectLatestAndDuplicates_neverTreatsDifferentConsolesWithSameTitleIdAsDuplicates() {
+        val sharedTitleId = "0100A5C00D162000"
+        val switchSave = RemoteSaveGame(
+            titleId = sharedTitleId,
+            gameName = "Game Switch",
+            driveFileId = "drive_switch_1",
+            lastModifiedMs = 1_700_000_000_000L,
+            totalSizeBytes = 2048L,
+            fileCount = 2,
+            contentHash = "hash_sw1",
+            sourceDeviceName = "Odin 2",
+            uploadedAtMs = 1_700_000_000_000L,
+            console = ConsolePlatform.SWITCH
+        )
+        val switch2Save = RemoteSaveGame(
+            titleId = sharedTitleId,
+            gameName = "Game Switch 2",
+            driveFileId = "drive_switch2_1",
+            lastModifiedMs = 1_700_010_000_000L,
+            totalSizeBytes = 4096L,
+            fileCount = 3,
+            contentHash = "hash_sw2",
+            sourceDeviceName = "Z Fold 8",
+            uploadedAtMs = 1_700_010_000_000L,
+            console = ConsolePlatform.SWITCH_2
+        )
+
+        val listing = DriveListingHelper.selectLatestAndDuplicates(listOf(switchSave, switch2Save))
+
+        assertEquals(2, listing.saves.size)
+        assertTrue(listing.staleDuplicateFileIds.isEmpty())
+        assertTrue(listing.saves.any { it.console == ConsolePlatform.SWITCH && it.driveFileId == "drive_switch_1" })
+        assertTrue(listing.saves.any { it.console == ConsolePlatform.SWITCH_2 && it.driveFileId == "drive_switch2_1" })
+    }
+
+    @Test
+    fun mergeUniqueByDriveFileId_preservesBothSubfolderAndLegacyRootSavesWithoutDataLoss() {
+        val inSubfolder = RemoteSaveGame(
+            titleId = "0100000000000001",
+            gameName = "Game 1",
+            driveFileId = "file_1",
+            lastModifiedMs = 1_700_000_000_000L,
+            totalSizeBytes = 1024L,
+            fileCount = 1,
+            contentHash = "h1",
+            sourceDeviceName = "Fold",
+            uploadedAtMs = 1_700_000_000_000L,
+            console = ConsolePlatform.SWITCH
+        )
+        val legacyRoot = RemoteSaveGame(
+            titleId = "0100000000000002",
+            gameName = "Legacy Game 2",
+            driveFileId = "file_legacy_2",
+            lastModifiedMs = 1_699_000_000_000L,
+            totalSizeBytes = 2048L,
+            fileCount = 2,
+            contentHash = "h2",
+            sourceDeviceName = "Odin",
+            uploadedAtMs = 1_699_000_000_000L,
+            console = ConsolePlatform.SWITCH
+        )
+
+        val merged = DriveListingHelper.mergeUniqueByDriveFileId(
+            primary = listOf(inSubfolder),
+            secondary = listOf(inSubfolder, legacyRoot)
+        )
+
+        assertEquals(2, merged.size)
+        assertEquals(setOf("file_1", "file_legacy_2"), merged.map { it.driveFileId }.toSet())
+    }
+
+    @Test
+    fun parseAllFolderSearchIds_returnsAllDuplicateFolderIdsInOrder() {
+        val body = """
+            {
+              "files": [
+                {"id": "switch_folder_oldest", "name": "Switch"},
+                {"id": "switch_folder_dup", "name": "Switch"}
+              ]
+            }
+        """.trimIndent()
+
+        val ids = DriveListingHelper.parseAllFolderSearchIds(200, body)
+        assertEquals(listOf("switch_folder_oldest", "switch_folder_dup"), ids)
     }
 }

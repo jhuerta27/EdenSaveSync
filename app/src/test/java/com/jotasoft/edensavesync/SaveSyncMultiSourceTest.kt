@@ -2,6 +2,8 @@ package com.jotasoft.edensavesync
 
 import com.jotasoft.edensavesync.data.repository.MultiSourceStorageHelper
 import com.jotasoft.edensavesync.data.repository.SaveSyncOperations
+import com.jotasoft.edensavesync.data.repository.ScanForSyncResult
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
@@ -34,7 +36,7 @@ class SaveSyncMultiSourceTest {
         }
         val exportedFrom = mutableListOf<LocalSaveSource?>()
         val importedTo = mutableListOf<Set<LocalSaveSource>>()
-        val restoredTo = mutableListOf<Set<LocalSaveSource>>()
+        val restoredTo = mutableListOf<Pair<ConsolePlatform, Set<LocalSaveSource>>>()
         var importResult: Result<Unit> = Result.success(Unit)
         var scanSingleResult: LocalSaveGame? = null
 
@@ -46,12 +48,13 @@ class SaveSyncMultiSourceTest {
         }
 
         override suspend fun scanLocalSaves(): Pair<String, List<LocalSaveGame>> = "" to emptyList()
-        override suspend fun scanSingleSave(titleId: String): LocalSaveGame? = scanSingleResult
+        override suspend fun scanSingleSave(titleId: String, console: ConsolePlatform): LocalSaveGame? = scanSingleResult
 
         override suspend fun exportSaveToZip(
             titleId: String,
             destZipFile: File,
-            preferredSource: LocalSaveSource?
+            preferredSource: LocalSaveSource?,
+            console: ConsolePlatform
         ): Boolean {
             exportedFrom.add(preferredSource)
             destZipFile.writeText("fake-zip-content")
@@ -61,18 +64,19 @@ class SaveSyncMultiSourceTest {
         override suspend fun importSaveFromZip(
             titleId: String,
             srcZipFile: File,
-            targets: Set<LocalSaveSource>
+            targets: Set<LocalSaveSource>,
+            console: ConsolePlatform
         ): Result<Unit> {
             importedTo.add(targets)
             return importResult
         }
 
-        override suspend fun restoreLatestBackup(titleId: String): Result<Unit> {
-            restoredTo.add(getConfiguredSources())
+        override suspend fun restoreLatestBackup(titleId: String, console: ConsolePlatform): Result<Unit> {
+            restoredTo.add(console to getConfiguredSources(console))
             return Result.success(Unit)
         }
 
-        override fun getLocalBackupCount(titleId: String): Int = 1
+        override fun getLocalBackupCount(titleId: String, console: ConsolePlatform): Int = 1
     }
 
     private class FakeCloudRepo : CloudSyncRepository {
@@ -80,7 +84,10 @@ class SaveSyncMultiSourceTest {
         var downloadedCount = 0
 
         override fun isConfigured(): Boolean = true
-        override suspend fun listRemoteSaves(): List<RemoteSaveGame> = emptyList()
+        override suspend fun listRemoteSaves(
+            consoles: Set<ConsolePlatform>,
+            createMissingConsoleFolders: Boolean
+        ): List<RemoteSaveGame> = emptyList()
 
         override suspend fun uploadSaveZip(
             localSave: LocalSaveGame,
@@ -333,6 +340,7 @@ class SaveSyncMultiSourceTest {
             when (source) {
                 LocalSaveSource.EDEN -> "00000001000000000000000000000000" to listOf(edenSave)
                 LocalSaveSource.PEANUTS_NATIVE -> throw IllegalStateException("Shizuku is not running")
+                LocalSaveSource.BANANA_NATIVE -> "" to emptyList()
             }
         }
 
@@ -361,7 +369,7 @@ class SaveSyncMultiSourceTest {
 
         assertTrue(result.isSuccess)
         assertEquals(
-            listOf(setOf(LocalSaveSource.EDEN, LocalSaveSource.PEANUTS_NATIVE)),
+            listOf(ConsolePlatform.SWITCH to setOf(LocalSaveSource.EDEN, LocalSaveSource.PEANUTS_NATIVE)),
             storage.restoredTo
         )
     }
@@ -376,5 +384,200 @@ class SaveSyncMultiSourceTest {
 
         storage.setFolderUriString(null, LocalSaveSource.EDEN)
         assertFalse(storage.isFolderConfigured())
+    }
+
+    @Test
+    fun uploadSwitch2FromBananaNative_doesNotMirrorToSwitchEmulators() = runBlocking {
+        val storage = FakeStorageRepo(
+            setOf(LocalSaveSource.EDEN, LocalSaveSource.PEANUTS_NATIVE, LocalSaveSource.BANANA_NATIVE)
+        )
+        val cloud = FakeCloudRepo()
+        val switch2TitleId = "0400F2C0115B6000"
+        val item = GameSyncItem(
+            titleId = switch2TitleId,
+            displayName = "Switch 2 Game",
+            localSave = LocalSaveGame(
+                titleId = switch2TitleId,
+                userProfileId = "",
+                lastModifiedMs = 1_700_020_000_000L,
+                totalSizeBytes = 8192L,
+                fileCount = 4,
+                contentHash = "hash_banana_1",
+                source = LocalSaveSource.BANANA_NATIVE,
+                isMirroredAcrossAllConfiguredSources = true
+            ),
+            remoteSave = null,
+            recommendation = SyncRecommendation.UPLOAD_TO_CLOUD,
+            localBackupsCount = 0,
+            console = ConsolePlatform.SWITCH_2
+        )
+
+        val result = SaveSyncOperations.uploadSingleGame(
+            item = item,
+            cacheDir = tempFolder.root,
+            storageRepo = storage,
+            cloudRepo = cloud,
+            deviceName = "Z Fold 8",
+            onRecordSynced = { _, _, _, _ -> }
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf(LocalSaveSource.BANANA_NATIVE), storage.exportedFrom)
+        assertEquals(listOf(LocalSaveSource.BANANA_NATIVE), cloud.uploadedSources)
+        assertTrue(storage.importedTo.isEmpty())
+    }
+
+    @Test
+    fun uploadSwitchFromPeanuts_whenBananaAlsoConfigured_mirrorsOnlyToEden() = runBlocking {
+        val storage = FakeStorageRepo(
+            setOf(LocalSaveSource.EDEN, LocalSaveSource.PEANUTS_NATIVE, LocalSaveSource.BANANA_NATIVE)
+        )
+        val cloud = FakeCloudRepo()
+        val item = GameSyncItem(
+            titleId = ffResonanceTitleId,
+            displayName = "Final Fantasy Resonance",
+            localSave = LocalSaveGame(
+                titleId = ffResonanceTitleId,
+                userProfileId = "",
+                lastModifiedMs = 1_700_005_000_000L,
+                totalSizeBytes = 2048L,
+                fileCount = 3,
+                contentHash = "hash_peanuts_only_sw",
+                source = LocalSaveSource.PEANUTS_NATIVE,
+                isMirroredAcrossAllConfiguredSources = false
+            ),
+            remoteSave = null,
+            recommendation = SyncRecommendation.UPLOAD_TO_CLOUD,
+            localBackupsCount = 0,
+            console = ConsolePlatform.SWITCH
+        )
+
+        val result = SaveSyncOperations.uploadSingleGame(
+            item = item,
+            cacheDir = tempFolder.root,
+            storageRepo = storage,
+            cloudRepo = cloud,
+            deviceName = "Z Fold 8",
+            onRecordSynced = { _, _, _, _ -> }
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf(setOf(LocalSaveSource.EDEN)), storage.importedTo)
+    }
+
+    @Test
+    fun downloadSwitch2_whenAllSourcesConfigured_writesOnlyToBananaNative() = runBlocking {
+        val storage = FakeStorageRepo(
+            setOf(LocalSaveSource.EDEN, LocalSaveSource.PEANUTS_NATIVE, LocalSaveSource.BANANA_NATIVE)
+        )
+        val cloud = FakeCloudRepo()
+        val switch2TitleId = "0400F2C0115B6000"
+        val item = GameSyncItem(
+            titleId = switch2TitleId,
+            displayName = "Switch 2 Game",
+            localSave = null,
+            remoteSave = RemoteSaveGame(
+                titleId = switch2TitleId,
+                gameName = "Switch 2 Game",
+                driveFileId = "drive_sw2_1",
+                lastModifiedMs = 1_700_020_000_000L,
+                totalSizeBytes = 4096L,
+                fileCount = 2,
+                contentHash = "hash_sw2_cloud",
+                sourceDeviceName = "Z Fold 8",
+                uploadedAtMs = 1_700_020_000_000L,
+                console = ConsolePlatform.SWITCH_2
+            ),
+            recommendation = SyncRecommendation.DOWNLOAD_FROM_CLOUD,
+            localBackupsCount = 0,
+            console = ConsolePlatform.SWITCH_2
+        )
+
+        val result = SaveSyncOperations.downloadSingleGame(
+            item = item,
+            cacheDir = tempFolder.root,
+            storageRepo = storage,
+            cloudRepo = cloud,
+            getCustomGameNames = { emptyMap() },
+            setCustomGameName = { _, _ -> },
+            onRecordSynced = { _, _, _, _ -> }
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf(setOf(LocalSaveSource.BANANA_NATIVE)), storage.importedTo)
+    }
+
+    @Test
+    fun scanAllSources_isolatesSwitchAndSwitch2MirroringStatePerConsole() = runBlocking {
+        val sharedId = "0100606026F12000"
+        val edenSave = LocalSaveGame(sharedId, "prof", 1_700_000_000_000L, 1024L, 1, "h_sw1", LocalSaveSource.EDEN)
+        val bananaSave = LocalSaveGame(sharedId, "", 1_700_010_000_000L, 2048L, 2, "h_sw2", LocalSaveSource.BANANA_NATIVE)
+
+        val outcome = MultiSourceStorageHelper.scanAllSources(
+            configuredSources = setOf(
+                LocalSaveSource.EDEN,
+                LocalSaveSource.PEANUTS_NATIVE,
+                LocalSaveSource.BANANA_NATIVE
+            ),
+            syncedRecords = emptyMap()
+        ) { source ->
+            when (source) {
+                LocalSaveSource.EDEN -> "prof" to listOf(edenSave)
+                LocalSaveSource.PEANUTS_NATIVE -> "" to emptyList()
+                LocalSaveSource.BANANA_NATIVE -> "" to listOf(bananaSave)
+            }
+        }
+
+        assertEquals(2, outcome.saves.size)
+        val sw1 = outcome.saves.first { it.console == ConsolePlatform.SWITCH }
+        val sw2 = outcome.saves.first { it.console == ConsolePlatform.SWITCH_2 }
+        // Switch tiene 2 fuentes configuradas (Eden + Peanuts) y solo está en Eden -> no replicada
+        assertFalse(sw1.isMirroredAcrossAllConfiguredSources)
+        // Switch 2 tiene 1 fuente configurada (Banana) y está en Banana -> completamente replicada
+        assertTrue(sw2.isMirroredAcrossAllConfiguredSources)
+    }
+
+    @Test
+    fun syncAllRecommended_skipsRemoteDownloadForUnconfiguredConsoleWithoutError() = runBlocking {
+        val storage = FakeStorageRepo(setOf(LocalSaveSource.EDEN))
+        val cloud = FakeCloudRepo()
+        var downloadAttempts = 0
+
+        val switch2RemoteOnly = GameSyncItem(
+            titleId = "0400F2C0115B6000",
+            displayName = "Switch 2 Remote Only",
+            localSave = null,
+            remoteSave = RemoteSaveGame(
+                titleId = "0400F2C0115B6000",
+                gameName = "Switch 2 Remote Only",
+                driveFileId = "drive_sw2_only",
+                lastModifiedMs = 1_700_020_000_000L,
+                totalSizeBytes = 4096L,
+                fileCount = 2,
+                contentHash = "hash_sw2",
+                sourceDeviceName = "Z Fold 8",
+                uploadedAtMs = 1_700_020_000_000L,
+                console = ConsolePlatform.SWITCH_2
+            ),
+            recommendation = SyncRecommendation.DOWNLOAD_FROM_CLOUD,
+            localBackupsCount = 0,
+            console = ConsolePlatform.SWITCH_2
+        )
+
+        val summary = SaveSyncOperations.syncAllRecommended(
+            ensureLocalStability = false,
+            storageRepo = storage,
+            cloudRepo = cloud,
+            scanForSync = { ScanForSyncResult(profileId = "prof", games = listOf(switch2RemoteOnly)) },
+            uploadGame = { Result.success(Unit) },
+            downloadGame = {
+                downloadAttempts++
+                Result.success(Unit)
+            }
+        )
+
+        assertEquals(0, downloadAttempts)
+        assertEquals(0, summary.downloadedCount)
+        assertTrue(summary.errors.isEmpty())
     }
 }

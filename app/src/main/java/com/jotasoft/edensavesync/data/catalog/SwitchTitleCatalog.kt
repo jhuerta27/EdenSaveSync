@@ -2,80 +2,118 @@ package com.jotasoft.edensavesync.data.catalog
 
 import android.content.Context
 import com.jotasoft.edensavesync.data.storage.AppPreferences
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 object SwitchTitleCatalog {
 
-    const val CATALOG_URL =
-        "https://raw.githubusercontent.com/jhuerta27/EdenSaveSync/main/app/src/main/assets/titles.json"
+    const val CATALOG_BASE_URL =
+        "https://raw.githubusercontent.com/jhuerta27/EdenSaveSync/main/app/src/main/assets/catalogs"
 
-    @Volatile
-    private var titlesCache: Map<String, String> = emptyMap()
+    private val titlesByConsole = ConcurrentHashMap<ConsolePlatform, Map<String, String>>()
+    private val remoteFetchedThisSession = ConcurrentHashMap.newKeySet<ConsolePlatform>()
 
-    @Volatile
-    private var remoteFetchedThisSession = false
+    fun catalogAssetPath(console: ConsolePlatform): String =
+        "catalogs/${console.storageKey}.json"
+
+    fun catalogRemoteUrl(console: ConsolePlatform): String =
+        "$CATALOG_BASE_URL/${console.storageKey}.json"
 
     fun clearCache() {
-        titlesCache = emptyMap()
-        remoteFetchedThisSession = false
+        titlesByConsole.clear()
+        remoteFetchedThisSession.clear()
     }
 
-    fun init(context: Context? = null, cachedJson: String? = null) {
-        if (!cachedJson.isNullOrBlank()) {
-            parseCatalogJson(cachedJson)?.let {
-                titlesCache = it
-                return
-            }
+    fun init(
+        context: Context? = null,
+        cachedJson: String? = null,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
+    ) {
+        val bundled = context?.let { loadFromAssets(it, console) }.orEmpty()
+        val cached = cachedJson?.takeIf { it.isNotBlank() }?.let(::parseCatalogJson).orEmpty()
+        val merged = when {
+            bundled.isNotEmpty() && cached.isNotEmpty() -> bundled + cached
+            cached.isNotEmpty() -> cached
+            else -> bundled
         }
-        context?.let { ctx ->
-            loadFromAssets(ctx)?.let {
-                titlesCache = it
-            }
+        if (merged.isNotEmpty()) {
+            titlesByConsole[console] = merged
         }
     }
 
-    suspend fun ensureLoaded(context: Context, prefs: AppPreferences) {
-        if (titlesCache.isEmpty()) {
-            init(context, prefs.cachedCatalogJson)
-        }
-        if (!remoteFetchedThisSession) {
-            remoteFetchedThisSession = true
-            runCatching {
-                fetchRemoteCatalog()?.let { (_, rawJson) ->
-                    prefs.cachedCatalogJson = rawJson
+    suspend fun ensureLoaded(
+        context: Context,
+        prefs: AppPreferences,
+        consoles: Set<ConsolePlatform> = ConsolePlatform.entries.toSet()
+    ) = coroutineScope {
+        val targets = consoles.ifEmpty { ConsolePlatform.entries.toSet() }
+        targets.map { console ->
+            async {
+                if (titlesByConsole[console].isNullOrEmpty()) {
+                    init(
+                        context = context,
+                        cachedJson = prefs.getCachedCatalogJson(console),
+                        console = console
+                    )
+                }
+                if (remoteFetchedThisSession.add(console)) {
+                    runCatching {
+                        fetchRemoteCatalog(console = console)?.let { (_, rawJson) ->
+                            prefs.setCachedCatalogJson(console, rawJson)
+                        }
+                    }
                 }
             }
-        }
+        }.awaitAll()
     }
 
-    fun loadFromAssets(context: Context): Map<String, String>? = runCatching {
-        context.assets.open("titles.json").bufferedReader().use(BufferedReader::readText).let(::parseCatalogJson)
+    fun loadFromAssets(
+        context: Context,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
+    ): Map<String, String>? = runCatching {
+        context.assets
+            .open(catalogAssetPath(console))
+            .bufferedReader()
+            .use(BufferedReader::readText)
+            .let(::parseCatalogJson)
     }.getOrNull()
 
     fun parseCatalogJson(json: String): Map<String, String>? = runCatching {
         val obj = JSONObject(json)
         buildMap {
             obj.keys().forEach { key ->
+                val trimmedKey = key.trim()
+                if (trimmedKey.startsWith("_")) return@forEach
                 val name = obj.optString(key, "")
                 if (name.isNotBlank()) {
-                    put(key.trim().uppercase(), name.trim())
+                    put(trimmedKey.uppercase(), name.trim())
                 }
             }
         }
     }.getOrNull()
 
-    suspend fun fetchRemoteCatalog(url: String = CATALOG_URL): Pair<Map<String, String>, String>? =
+    suspend fun fetchRemoteCatalog(
+        console: ConsolePlatform = ConsolePlatform.SWITCH,
+        url: String = catalogRemoteUrl(console)
+    ): Pair<Map<String, String>, String>? =
         withContext(Dispatchers.IO) {
             val separator = if (url.contains("?")) "&" else "?"
-            downloadAndParse("${url}${separator}t=${System.currentTimeMillis()}")
+            downloadAndParse("${url}${separator}t=${System.currentTimeMillis()}", console)
         }
 
-    private fun downloadAndParse(urlString: String): Pair<Map<String, String>, String>? = runCatching {
+    private fun downloadAndParse(
+        urlString: String,
+        console: ConsolePlatform
+    ): Pair<Map<String, String>, String>? = runCatching {
         var currentUrl = urlString
         for (redirect in 0 until 5) {
             val connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
@@ -96,7 +134,8 @@ object SwitchTitleCatalog {
                 val content = connection.inputStream.bufferedReader().use(BufferedReader::readText)
                 val parsed = parseCatalogJson(content)
                 return if (!parsed.isNullOrEmpty()) {
-                    titlesCache = parsed
+                    val existing = titlesByConsole[console].orEmpty()
+                    titlesByConsole[console] = existing + parsed
                     parsed to content
                 } else {
                     null
@@ -107,12 +146,23 @@ object SwitchTitleCatalog {
         null
     }.getOrNull()
 
-    fun resolveTitle(titleId: String): String? = titlesCache[titleId.uppercase()]
+    fun resolveTitle(
+        titleId: String,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
+    ): String? = titlesByConsole[console]?.get(titleId.uppercase())
 
-    fun resolveName(titleId: String, customNames: Map<String, String>): String {
+    fun resolveName(
+        titleId: String,
+        customNames: Map<String, String>,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
+    ): String {
         val normalized = titleId.uppercase()
-        return customNames[normalized]?.takeIf { it.isNotBlank() }
-            ?: titlesCache[normalized]
-            ?: "Switch Game ($normalized)"
+        val key = AppPreferences.recordKey(console, normalized)
+        return customNames[key]?.takeIf { it.isNotBlank() }
+            ?: titlesByConsole[console]?.get(normalized)
+            ?: when (console) {
+                ConsolePlatform.SWITCH -> "Switch Game ($normalized)"
+                ConsolePlatform.SWITCH_2 -> "Switch 2 Game ($normalized)"
+            }
     }
 }

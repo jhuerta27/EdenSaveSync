@@ -6,5 +6,9 @@ data class GameSyncItem(
     val localSave: LocalSaveGame?,
     val remoteSave: RemoteSaveGame?,
     val recommendation: SyncRecommendation,
-    val localBackupsCount: Int
-)
+    val localBackupsCount: Int,
+    val console: ConsolePlatform = localSave?.console ?: remoteSave?.console ?: ConsolePlatform.SWITCH
+) {
+    val uniqueKey: String
+        get() = "${console.storageKey}:${titleId.uppercase()}"
+}

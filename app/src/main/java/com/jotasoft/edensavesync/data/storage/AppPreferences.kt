@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.jotasoft.edensavesync.data.device.DeviceDetector
 import com.jotasoft.edensavesync.domain.model.BackgroundSyncMode
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.SyncedRecord
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONObject
@@ -24,6 +25,15 @@ class AppPreferences @Inject constructor(
         const val OAUTH_REDIRECT_SCHEME =
             "com.googleusercontent.apps.870389828241-vs94oq1dpc02nljfj48m7hn9fm0tru3h"
         const val OAUTH_REDIRECT_URI = "$OAUTH_REDIRECT_SCHEME:/oauth2redirect"
+
+        fun recordKey(console: ConsolePlatform, titleId: String): String {
+            val normalized = titleId.trim().uppercase()
+            return if (console == ConsolePlatform.SWITCH) {
+                normalized
+            } else {
+                "${console.storageKey}:$normalized"
+            }
+        }
 
         fun resolveBackgroundSyncMode(
             storedMode: String?,
@@ -52,6 +62,12 @@ class AppPreferences @Inject constructor(
         get() = prefs.getString("peanuts_tree_uri", null)?.toUri()
         set(value) {
             prefs.edit { putString("peanuts_tree_uri", value?.toString()) }
+        }
+
+    var bananaTreeUri: Uri?
+        get() = prefs.getString("banana_tree_uri", null)?.toUri()
+        set(value) {
+            prefs.edit { putString("banana_tree_uri", value?.toString()) }
         }
 
     var deviceName: String
@@ -102,11 +118,19 @@ class AppPreferences @Inject constructor(
             prefs.edit { putString("drive_folder_id", value.trim()) }
         }
 
-    var cachedCatalogJson: String?
-        get() = prefs.getString("cached_catalog_json", null)
-        set(value) {
-            prefs.edit { putString("cached_catalog_json", value) }
-        }
+    fun getDriveConsoleFolderId(console: ConsolePlatform): String =
+        prefs.getString("drive_folder_id_${console.storageKey}", "").orEmpty()
+
+    fun setDriveConsoleFolderId(console: ConsolePlatform, folderId: String) {
+        prefs.edit { putString("drive_folder_id_${console.storageKey}", folderId.trim()) }
+    }
+
+    fun getCachedCatalogJson(console: ConsolePlatform): String? =
+        prefs.getString("cached_catalog_json_${console.storageKey}", null)
+
+    fun setCachedCatalogJson(console: ConsolePlatform, json: String?) {
+        prefs.edit { putString("cached_catalog_json_${console.storageKey}", json) }
+    }
 
     var isScheduledSyncEnabled: Boolean
         get() = prefs.getBoolean("is_scheduled_sync_enabled", false)
@@ -183,6 +207,9 @@ class AppPreferences @Inject constructor(
                 .remove("google_refresh_token")
                 .remove("google_token_expiry_ms")
                 .remove("drive_folder_id")
+            ConsolePlatform.entries.forEach { console ->
+                remove("drive_folder_id_${console.storageKey}")
+            }
         }
     }
 
@@ -192,19 +219,30 @@ class AppPreferences @Inject constructor(
             val obj = JSONObject(raw)
             buildMap {
                 obj.keys().forEach { k ->
-                    put(k.uppercase(), obj.optString(k, ""))
+                    val normalizedKey = if (k.contains(':')) {
+                        val prefix = k.substringBefore(':').lowercase()
+                        val id = k.substringAfter(':').uppercase()
+                        if (prefix == ConsolePlatform.SWITCH.storageKey) id else "$prefix:$id"
+                    } else {
+                        k.uppercase()
+                    }
+                    put(normalizedKey, obj.optString(k, ""))
                 }
             }
         }.getOrDefault(emptyMap())
     }
 
-    fun setCustomGameName(titleId: String, customName: String) {
+    fun setCustomGameName(
+        titleId: String,
+        customName: String,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
+    ) {
         val current = getCustomGameNames().toMutableMap()
-        val normalized = titleId.uppercase()
+        val key = recordKey(console, titleId)
         if (customName.isBlank()) {
-            current.remove(normalized)
+            current.remove(key)
         } else {
-            current[normalized] = customName.trim()
+            current[key] = customName.trim()
         }
         prefs.edit { putString("custom_game_names_json", JSONObject(current as Map<*, *>).toString()) }
     }
@@ -213,15 +251,18 @@ class AppPreferences @Inject constructor(
         titleId: String,
         contentHash: String,
         remoteTimestampMs: Long,
-        localTimestampAtSyncMs: Long
+        localTimestampAtSyncMs: Long,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
     ) {
-        val normalized = titleId.uppercase()
+        val key = recordKey(console, titleId)
+        val normalized = titleId.trim().uppercase()
         val all = getSyncedRecords().toMutableMap()
-        all[normalized] = SyncedRecord(
+        all[key] = SyncedRecord(
             titleId = normalized,
             contentHash = contentHash,
             remoteTimestampMs = remoteTimestampMs,
-            localTimestampAtSyncMs = localTimestampAtSyncMs
+            localTimestampAtSyncMs = localTimestampAtSyncMs,
+            console = console
         )
         val root = JSONObject()
         all.forEach { (k, v) ->
@@ -231,6 +272,7 @@ class AppPreferences @Inject constructor(
                     put("contentHash", v.contentHash)
                     put("remoteTimestampMs", v.remoteTimestampMs)
                     put("localTimestampAtSyncMs", v.localTimestampAtSyncMs)
+                    put("console", v.console.storageKey)
                 }
             )
         }
@@ -244,14 +286,28 @@ class AppPreferences @Inject constructor(
             buildMap {
                 root.keys().forEach { k ->
                     val item = root.optJSONObject(k) ?: return@forEach
-                    val normalized = k.uppercase()
+                    val parsedConsole = if (k.contains(':')) {
+                        ConsolePlatform.fromStorageKey(k.substringBefore(':'))
+                            ?: ConsolePlatform.fromStorageKey(item.optString("console", ""))
+                            ?: ConsolePlatform.SWITCH
+                    } else {
+                        ConsolePlatform.fromStorageKey(item.optString("console", ""))
+                            ?: ConsolePlatform.SWITCH
+                    }
+                    val normalizedTitleId = if (k.contains(':')) {
+                        k.substringAfter(':').uppercase()
+                    } else {
+                        k.uppercase()
+                    }
+                    val normalizedKey = recordKey(parsedConsole, normalizedTitleId)
                     put(
-                        normalized,
+                        normalizedKey,
                         SyncedRecord(
-                            titleId = normalized,
+                            titleId = normalizedTitleId,
                             contentHash = item.optString("contentHash", ""),
                             remoteTimestampMs = item.optLong("remoteTimestampMs", 0L),
-                            localTimestampAtSyncMs = item.optLong("localTimestampAtSyncMs", 0L)
+                            localTimestampAtSyncMs = item.optLong("localTimestampAtSyncMs", 0L),
+                            console = parsedConsole
                         )
                     )
                 }

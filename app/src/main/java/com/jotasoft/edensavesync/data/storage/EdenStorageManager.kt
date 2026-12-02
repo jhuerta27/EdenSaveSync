@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -34,6 +35,7 @@ class EdenStorageManager @Inject constructor(
             "org.yuzu.yuzu_emu"
         )
         const val PEANUTS_PACKAGE = "dev.nxnative.android.peanuts"
+        const val BANANA_PACKAGE = "dev.bananative.android"
         private val HEX_16_REGEX = Regex("^[0-9A-Fa-f]{16}$")
         private val HEX_32_REGEX = Regex("^[0-9A-Fa-f]{32}$")
         private const val ZERO_USER_DIR = "0000000000000000"
@@ -56,8 +58,14 @@ class EdenStorageManager @Inject constructor(
         return createOpenTreeIntent(initialUri)
     }
 
-    fun createOpenPeanutsFolderIntent(): Intent {
-        val encodedPath = Uri.encode("Android/data/$PEANUTS_PACKAGE/files/saves")
+    fun createOpenPeanutsFolderIntent(): Intent =
+        createOpenFlatSavesFolderIntent(PEANUTS_PACKAGE)
+
+    fun createOpenBananaFolderIntent(): Intent =
+        createOpenFlatSavesFolderIntent(BANANA_PACKAGE)
+
+    private fun createOpenFlatSavesFolderIntent(packageName: String): Intent {
+        val encodedPath = Uri.encode("Android/data/$packageName/files/saves")
         val initialUri =
             "content://com.android.externalstorage.documents/tree/primary%3A$encodedPath/document/primary%3A$encodedPath".toUri()
         return createOpenTreeIntent(initialUri)
@@ -77,10 +85,11 @@ class EdenStorageManager @Inject constructor(
     private fun resolveTitleContainers(rootDoc: DocumentFile, source: LocalSaveSource): List<DocumentFile> =
         when (source) {
             LocalSaveSource.EDEN -> resolveProfileContainers(rootDoc)
-            LocalSaveSource.PEANUTS_NATIVE -> listOf(resolvePeanutsSavesDir(rootDoc))
+            LocalSaveSource.PEANUTS_NATIVE,
+            LocalSaveSource.BANANA_NATIVE -> listOf(resolveFlatSavesDir(rootDoc))
         }
 
-    private fun resolvePeanutsSavesDir(rootDoc: DocumentFile): DocumentFile {
+    private fun resolveFlatSavesDir(rootDoc: DocumentFile): DocumentFile {
         if (rootDoc.name.equals("saves", ignoreCase = true)) {
             return rootDoc
         }
@@ -267,7 +276,8 @@ class EdenStorageManager @Inject constructor(
 
         val targetContainerDir = when (source) {
             LocalSaveSource.EDEN -> resolveOrCreateActiveProfileDir(rootDoc)
-            LocalSaveSource.PEANUTS_NATIVE -> resolvePeanutsSavesDir(rootDoc)
+            LocalSaveSource.PEANUTS_NATIVE,
+            LocalSaveSource.BANANA_NATIVE -> resolveFlatSavesDir(rootDoc)
         } ?: return false
 
         targetContainerDir.listFiles().forEach { child ->
@@ -356,12 +366,18 @@ class EdenStorageManager @Inject constructor(
         return true
     }
 
-    private fun backupDirFor(titleId: String): File =
+    private fun backupDirFor(
+        titleId: String,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
+    ): File = if (console == ConsolePlatform.SWITCH) {
         File(context.filesDir, "backups/${titleId.uppercase()}")
+    } else {
+        File(context.filesDir, "backups/${console.storageKey}/${titleId.uppercase()}")
+    }
 
     private fun createLocalBackupIfPresent(treeUri: Uri, titleId: String, source: LocalSaveSource) {
         runCatching {
-            val backupDir = backupDirFor(titleId).apply { mkdirs() }
+            val backupDir = backupDirFor(titleId, source.console).apply { mkdirs() }
             val backupFile = File(backupDir, "backup_${System.currentTimeMillis()}.zip")
             val exported = exportTitleSaveToZip(treeUri, titleId, backupFile, source)
             if ((!exported || backupFile.length() <= 22L) && backupFile.exists()) {
@@ -374,13 +390,19 @@ class EdenStorageManager @Inject constructor(
         }
     }
 
-    fun getLocalBackupCount(titleId: String): Int =
-        backupDirFor(titleId).listFiles { f -> f.extension == "zip" }?.size ?: 0
+    fun getLocalBackupCount(
+        titleId: String,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
+    ): Int = backupDirFor(titleId, console).listFiles { f -> f.extension == "zip" }?.size ?: 0
 
-    fun saveBackupFromZip(titleId: String, sourceBackupZip: File) {
+    fun saveBackupFromZip(
+        titleId: String,
+        sourceBackupZip: File,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
+    ) {
         runCatching {
             if (!sourceBackupZip.exists() || sourceBackupZip.length() <= 22L) return
-            val backupDir = backupDirFor(titleId).apply { mkdirs() }
+            val backupDir = backupDirFor(titleId, console).apply { mkdirs() }
             val backupFile = File(backupDir, "backup_${System.currentTimeMillis()}.zip")
             sourceBackupZip.copyTo(backupFile, overwrite = true)
             backupDir.listFiles { f -> f.extension == "zip" }
@@ -390,8 +412,11 @@ class EdenStorageManager @Inject constructor(
         }
     }
 
-    fun getLatestLocalBackupFile(titleId: String): File? =
-        backupDirFor(titleId)
+    fun getLatestLocalBackupFile(
+        titleId: String,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
+    ): File? =
+        backupDirFor(titleId, console)
             .listFiles { f -> f.extension == "zip" }
             ?.maxByOrNull { it.lastModified() }
 

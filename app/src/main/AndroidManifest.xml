@@ -22,12 +22,13 @@
         android:name="android.software.leanback"
         android:required="false" />
 
-    <!-- Consultar paquetes de Eden y Peanuts Native para verificar instalación y DocumentsProvider -->
+    <!-- Consultar paquetes de Eden, Peanuts Native y Banana Native para verificar instalación, iconos y DocumentsProvider -->
     <queries>
         <package android:name="dev.eden.eden_emulator" />
         <package android:name="dev.eden.eden_emulator.ea" />
         <package android:name="org.yuzu.yuzu_emu" />
         <package android:name="dev.nxnative.android.peanuts" />
+        <package android:name="dev.bananative.android" />
         <package android:name="moe.shizuku.privileged.api" />
         <intent>
             <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />

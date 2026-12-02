@@ -5,6 +5,7 @@ import androidx.core.net.toUri
 import com.jotasoft.edensavesync.data.storage.AppPreferences
 import com.jotasoft.edensavesync.data.storage.EdenStorageManager
 import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuPeanutsClient
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import com.jotasoft.edensavesync.domain.model.SyncedRecord
@@ -31,6 +32,7 @@ class EdenStorageRepositoryImpl @Inject constructor(
     override fun getConfiguredSources(): Set<LocalSaveSource> = buildSet {
         if (prefs.edenTreeUri != null) add(LocalSaveSource.EDEN)
         if (prefs.peanutsTreeUri != null) add(LocalSaveSource.PEANUTS_NATIVE)
+        if (prefs.bananaTreeUri != null) add(LocalSaveSource.BANANA_NATIVE)
     }
 
     override fun getFolderUriString(source: LocalSaveSource): String? =
@@ -41,6 +43,7 @@ class EdenStorageRepositoryImpl @Inject constructor(
         when (source) {
             LocalSaveSource.EDEN -> prefs.edenTreeUri = parsed
             LocalSaveSource.PEANUTS_NATIVE -> prefs.peanutsTreeUri = parsed
+            LocalSaveSource.BANANA_NATIVE -> prefs.bananaTreeUri = parsed
         }
     }
 
@@ -63,8 +66,8 @@ class EdenStorageRepositoryImpl @Inject constructor(
                 syncedRecords = prefs.getSyncedRecords()
             ) { source ->
                 val uri = treeUriFor(source) ?: return@scanAllSources "" to emptyList()
-                if (source == LocalSaveSource.PEANUTS_NATIVE && ShizukuPeanutsClient.isShizukuUri(uri)) {
-                    "" to shizukuPeanutsClient.scanLocalSaves()
+                if (ShizukuPeanutsClient.supportsShizuku(source) && ShizukuPeanutsClient.isShizukuUri(uri)) {
+                    "" to shizukuPeanutsClient.scanLocalSaves(source)
                 } else {
                     storageManager.scanLocalSaves(uri, source)
                 }
@@ -73,9 +76,12 @@ class EdenStorageRepositoryImpl @Inject constructor(
             outcome.edenProfileId to outcome.saves
         }
 
-    override suspend fun scanSingleSave(titleId: String): LocalSaveGame? =
+    override suspend fun scanSingleSave(
+        titleId: String,
+        console: ConsolePlatform
+    ): LocalSaveGame? =
         withContext(Dispatchers.IO) {
-            val configured = getConfiguredSources()
+            val configured = getConfiguredSources(console)
             if (configured.isEmpty()) return@withContext null
 
             val candidates = mutableListOf<LocalSaveGame>()
@@ -83,8 +89,8 @@ class EdenStorageRepositoryImpl @Inject constructor(
             for (source in configured) {
                 val uri = treeUriFor(source) ?: continue
                 try {
-                    val save = if (source == LocalSaveSource.PEANUTS_NATIVE && ShizukuPeanutsClient.isShizukuUri(uri)) {
-                        shizukuPeanutsClient.scanSingleSave(titleId)
+                    val save = if (ShizukuPeanutsClient.supportsShizuku(source) && ShizukuPeanutsClient.isShizukuUri(uri)) {
+                        shizukuPeanutsClient.scanSingleSave(titleId, source)
                     } else {
                         storageManager.scanSingleTitleSave(uri, titleId, source)
                     }
@@ -94,19 +100,22 @@ class EdenStorageRepositoryImpl @Inject constructor(
                     if (e is CancellationException) throw e
                 }
             }
+            val recordKey = AppPreferences.recordKey(console, titleId)
             SaveReconciler.selectLatestLocalSave(
                 candidates = candidates,
                 configuredSourceCount = scannedCount.coerceAtLeast(1),
-                syncedRecord = prefs.getSyncedRecords()[titleId.uppercase()]
+                syncedRecord = prefs.getSyncedRecords()[recordKey]
             )
         }
 
     override suspend fun exportSaveToZip(
         titleId: String,
         destZipFile: File,
-        preferredSource: LocalSaveSource?
+        preferredSource: LocalSaveSource?,
+        console: ConsolePlatform
     ): Boolean = withContext(Dispatchers.IO) {
-        val configured = getConfiguredSources()
+        val targetConsole = preferredSource?.console ?: console
+        val configured = getConfiguredSources(targetConsole)
         if (configured.isEmpty()) return@withContext false
 
         val orderedSources = buildList {
@@ -119,8 +128,8 @@ class EdenStorageRepositoryImpl @Inject constructor(
         for (source in orderedSources) {
             val uri = treeUriFor(source) ?: continue
             val exported = try {
-                if (source == LocalSaveSource.PEANUTS_NATIVE && ShizukuPeanutsClient.isShizukuUri(uri)) {
-                    shizukuPeanutsClient.exportSaveToZip(titleId, destZipFile)
+                if (ShizukuPeanutsClient.supportsShizuku(source) && ShizukuPeanutsClient.isShizukuUri(uri)) {
+                    shizukuPeanutsClient.exportSaveToZip(titleId, destZipFile, source)
                 } else {
                     storageManager.exportTitleSaveToZip(uri, titleId, destZipFile, source)
                 }
@@ -136,22 +145,23 @@ class EdenStorageRepositoryImpl @Inject constructor(
     override suspend fun importSaveFromZip(
         titleId: String,
         srcZipFile: File,
-        targets: Set<LocalSaveSource>
+        targets: Set<LocalSaveSource>,
+        console: ConsolePlatform
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val activeTargets = targets.filter { treeUriFor(it) != null }
-        if (activeTargets.isEmpty()) {
+        val scopedTargets = targets.filter { it.console == console && treeUriFor(it) != null }
+        if (scopedTargets.isEmpty()) {
             return@withContext Result.failure(
-                IllegalStateException("No hay carpetas locales vinculadas para escribir $titleId")
+                IllegalStateException("No hay carpetas locales vinculadas para escribir $titleId (${console.driveFolderName})")
             )
         }
 
         val failedDetails = mutableListOf<String>()
-        for (source in activeTargets) {
+        for (source in scopedTargets) {
             val uri = treeUriFor(source) ?: continue
             val errorMsg = try {
-                val ok = if (source == LocalSaveSource.PEANUTS_NATIVE && ShizukuPeanutsClient.isShizukuUri(uri)) {
-                    shizukuPeanutsClient.importSaveFromZip(titleId, srcZipFile) { backupZip ->
-                        storageManager.saveBackupFromZip(titleId, backupZip)
+                val ok = if (ShizukuPeanutsClient.supportsShizuku(source) && ShizukuPeanutsClient.isShizukuUri(uri)) {
+                    shizukuPeanutsClient.importSaveFromZip(titleId, srcZipFile, source) { backupZip ->
+                        storageManager.saveBackupFromZip(titleId, backupZip, source.console)
                     }
                 } else {
                     storageManager.importTitleSaveFromZip(uri, titleId, srcZipFile, source)
@@ -177,21 +187,30 @@ class EdenStorageRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun restoreLatestBackup(titleId: String): Result<Unit> =
+    override suspend fun restoreLatestBackup(
+        titleId: String,
+        console: ConsolePlatform
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
-            val latestBackup = storageManager.getLatestLocalBackupFile(titleId)
+            val latestBackup = storageManager.getLatestLocalBackupFile(titleId, console)
                 ?: return@withContext Result.failure(
                     IllegalStateException("No existe copia de seguridad local para $titleId")
                 )
-            importSaveFromZip(titleId, latestBackup, getConfiguredSources())
+            importSaveFromZip(
+                titleId = titleId,
+                srcZipFile = latestBackup,
+                targets = getConfiguredSources(console),
+                console = console
+            )
         }
 
-    override fun getLocalBackupCount(titleId: String): Int =
-        storageManager.getLocalBackupCount(titleId)
+    override fun getLocalBackupCount(titleId: String, console: ConsolePlatform): Int =
+        storageManager.getLocalBackupCount(titleId, console)
 
     private fun treeUriFor(source: LocalSaveSource): Uri? = when (source) {
         LocalSaveSource.EDEN -> prefs.edenTreeUri
         LocalSaveSource.PEANUTS_NATIVE -> prefs.peanutsTreeUri
+        LocalSaveSource.BANANA_NATIVE -> prefs.bananaTreeUri
     }
 }
 
@@ -209,19 +228,21 @@ internal object MultiSourceStorageHelper {
         scanSource: suspend (LocalSaveSource) -> Pair<String, List<LocalSaveGame>>
     ): ScanOutcome {
         var edenProfileId = ""
-        val candidatesByTitle = mutableMapOf<String, MutableList<LocalSaveGame>>()
+        val candidatesByConsoleAndTitle = mutableMapOf<Pair<ConsolePlatform, String>, MutableList<LocalSaveGame>>()
         val warnings = mutableListOf<String>()
-        var succeededSources = 0
+        val succeededSourcesByConsole = mutableMapOf<ConsolePlatform, Int>()
 
         for (source in configuredSources) {
             try {
                 val (profileId, saves) = scanSource(source)
-                succeededSources++
+                succeededSourcesByConsole[source.console] =
+                    (succeededSourcesByConsole[source.console] ?: 0) + 1
                 if (source == LocalSaveSource.EDEN && profileId.isNotBlank()) {
                     edenProfileId = profileId
                 }
                 for (save in saves) {
-                    candidatesByTitle.getOrPut(save.titleId.uppercase()) { mutableListOf() }.add(save)
+                    val key = save.console to save.titleId.uppercase()
+                    candidatesByConsoleAndTitle.getOrPut(key) { mutableListOf() }.add(save)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -230,12 +251,14 @@ internal object MultiSourceStorageHelper {
             }
         }
 
-        val effectiveSourceCount = succeededSources.coerceAtLeast(1)
-        val merged = candidatesByTitle.mapNotNull { (titleId, candidates) ->
+        val merged = candidatesByConsoleAndTitle.mapNotNull { (consoleAndTitle, candidates) ->
+            val (console, titleId) = consoleAndTitle
+            val effectiveSourceCount = (succeededSourcesByConsole[console] ?: 1).coerceAtLeast(1)
+            val recordKey = AppPreferences.recordKey(console, titleId)
             SaveReconciler.selectLatestLocalSave(
                 candidates = candidates,
                 configuredSourceCount = effectiveSourceCount,
-                syncedRecord = syncedRecords[titleId]
+                syncedRecord = syncedRecords[recordKey]
             )
         }.sortedByDescending { it.lastModifiedMs }
 
@@ -249,5 +272,6 @@ internal object MultiSourceStorageHelper {
     fun sourceLabel(source: LocalSaveSource): String = when (source) {
         LocalSaveSource.EDEN -> "Eden"
         LocalSaveSource.PEANUTS_NATIVE -> "Peanuts Native"
+        LocalSaveSource.BANANA_NATIVE -> "Banana Native"
     }
 }

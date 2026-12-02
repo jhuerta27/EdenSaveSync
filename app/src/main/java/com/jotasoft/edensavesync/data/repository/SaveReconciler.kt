@@ -1,6 +1,8 @@
 package com.jotasoft.edensavesync.data.repository
 
 import com.jotasoft.edensavesync.data.catalog.SwitchTitleCatalog
+import com.jotasoft.edensavesync.data.storage.AppPreferences
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.RemoteSaveGame
@@ -8,6 +10,11 @@ import com.jotasoft.edensavesync.domain.model.SyncRecommendation
 import com.jotasoft.edensavesync.domain.model.SyncedRecord
 
 internal object SaveReconciler {
+
+    fun isFallbackGameName(name: String): Boolean =
+        name.startsWith("Juego de Switch") ||
+            name.startsWith("Switch Game") ||
+            name.startsWith("Switch 2 Game")
 
     fun selectLatestLocalSave(
         candidates: List<LocalSaveGame>,
@@ -45,22 +52,37 @@ internal object SaveReconciler {
         syncedRecords: Map<String, SyncedRecord>,
         customNames: Map<String, String>,
         getLocalBackupCount: (String) -> Int
+    ): List<GameSyncItem> = mergeLocalAndRemoteByConsole(
+        locals = locals,
+        remotes = remotes,
+        syncedRecords = syncedRecords,
+        customNames = customNames,
+        getLocalBackupCount = { _, titleId -> getLocalBackupCount(titleId) }
+    )
+
+    fun mergeLocalAndRemoteByConsole(
+        locals: List<LocalSaveGame>,
+        remotes: List<RemoteSaveGame>,
+        syncedRecords: Map<String, SyncedRecord>,
+        customNames: Map<String, String>,
+        getLocalBackupCount: (ConsolePlatform, String) -> Int
     ): List<GameSyncItem> {
-        val localMap = locals.associateBy { it.titleId.uppercase() }
-        val remoteMap = remotes.associateBy { it.titleId.uppercase() }
-        val allTitleIds = (localMap.keys + remoteMap.keys).distinct()
+        val localMap = locals.associateBy { it.console to it.titleId.uppercase() }
+        val remoteMap = remotes.associateBy { it.console to it.titleId.uppercase() }
+        val allKeys = (localMap.keys + remoteMap.keys).distinct()
 
-        return allTitleIds.map { titleId ->
-            val local = localMap[titleId]
-            val remote = remoteMap[titleId]
-            val syncedRecord = syncedRecords[titleId]
+        return allKeys.map { (console, titleId) ->
+            val local = localMap[console to titleId]
+            val remote = remoteMap[console to titleId]
+            val recordKey = AppPreferences.recordKey(console, titleId)
+            val syncedRecord = syncedRecords[recordKey]
 
-            val displayName = customNames[titleId]?.takeIf { it.isNotBlank() }
-                ?: SwitchTitleCatalog.resolveTitle(titleId)
+            val displayName = customNames[recordKey]?.takeIf { it.isNotBlank() }
+                ?: SwitchTitleCatalog.resolveTitle(titleId, console)
                 ?: remote?.gameName?.takeIf {
-                    it.isNotBlank() && !it.startsWith("Juego de Switch") && !it.startsWith("Switch Game")
+                    it.isNotBlank() && !isFallbackGameName(it)
                 }
-                ?: SwitchTitleCatalog.resolveName(titleId, customNames)
+                ?: SwitchTitleCatalog.resolveName(titleId, customNames, console)
 
             val recommendation = evaluateRecommendation(local, remote, syncedRecord)
 
@@ -70,7 +92,8 @@ internal object SaveReconciler {
                 localSave = local,
                 remoteSave = remote,
                 recommendation = recommendation,
-                localBackupsCount = getLocalBackupCount(titleId)
+                localBackupsCount = getLocalBackupCount(console, titleId),
+                console = console
             )
         }.sortedWith(
             compareBy<GameSyncItem> {

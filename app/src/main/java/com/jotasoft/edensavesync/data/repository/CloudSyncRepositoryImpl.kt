@@ -2,6 +2,7 @@ package com.jotasoft.edensavesync.data.repository
 
 import com.jotasoft.edensavesync.data.cloud.GoogleDriveSyncClient
 import com.jotasoft.edensavesync.data.storage.AppPreferences
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.RemoteSaveGame
 import com.jotasoft.edensavesync.domain.model.RemoteSavesListing
@@ -18,11 +19,17 @@ class CloudSyncRepositoryImpl @Inject constructor(
 
     override fun isConfigured(): Boolean = prefs.isGoogleDriveConfigured
 
-    override suspend fun listRemoteSaves(): List<RemoteSaveGame> =
-        driveClient.listRemoteSaves()
+    override suspend fun listRemoteSaves(
+        consoles: Set<ConsolePlatform>,
+        createMissingConsoleFolders: Boolean
+    ): List<RemoteSaveGame> =
+        driveClient.listRemoteSaves(consoles, createMissingConsoleFolders)
 
-    override suspend fun listRemoteSavesWithDuplicates(): RemoteSavesListing =
-        driveClient.listRemoteSavesWithDuplicates()
+    override suspend fun listRemoteSavesWithDuplicates(
+        consoles: Set<ConsolePlatform>,
+        createMissingConsoleFolders: Boolean
+    ): RemoteSavesListing =
+        driveClient.listRemoteSavesWithDuplicates(consoles, createMissingConsoleFolders)
 
     override suspend fun trashRemoteFiles(fileIds: List<String>): Int =
         driveClient.trashRemoteFiles(fileIds)
