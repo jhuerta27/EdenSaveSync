@@ -1,9 +1,7 @@
 package com.jotasoft.edensavesync.presentation.sync.components
 
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,13 +15,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jotasoft.edensavesync.R
@@ -37,8 +35,7 @@ import com.jotasoft.edensavesync.ui.theme.gamepadFocusable
 @Composable
 fun EmptySavesPlaceholder(
     hasFolder: Boolean,
-    onOpenEdenSetup: () -> Unit,
-    onOpenPeanutsSetup: () -> Unit,
+    onExpandConsoles: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -69,7 +66,8 @@ fun EmptySavesPlaceholder(
                 },
                 color = TextPrimary,
                 fontWeight = FontWeight.Bold,
-                fontSize = 15.sp
+                fontSize = 15.sp,
+                textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
@@ -79,25 +77,15 @@ fun EmptySavesPlaceholder(
                     stringResource(R.string.empty_saves_desc_no_folder)
                 },
                 color = TextSecondary,
-                fontSize = 13.sp
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(14.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Button(
+                onClick = onExpandConsoles,
+                modifier = Modifier.gamepadFocusable(shape = CircleShape, onClick = onExpandConsoles)
             ) {
-                Button(
-                    onClick = onOpenEdenSetup,
-                    modifier = Modifier.gamepadFocusable(shape = CircleShape, onClick = onOpenEdenSetup)
-                ) {
-                    Text(stringResource(R.string.empty_saves_button))
-                }
-                OutlinedButton(
-                    onClick = onOpenPeanutsSetup,
-                    modifier = Modifier.gamepadFocusable(shape = CircleShape, onClick = onOpenPeanutsSetup)
-                ) {
-                    Text(stringResource(R.string.empty_saves_button_peanuts))
-                }
+                Text(stringResource(R.string.empty_saves_button_manage))
             }
         }
     }

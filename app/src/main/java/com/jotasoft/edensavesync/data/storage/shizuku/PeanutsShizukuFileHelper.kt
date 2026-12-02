@@ -23,7 +23,10 @@ internal object PeanutsShizukuFileHelper {
     private val HEX_16_REGEX = Regex("^[0-9A-Fa-f]{16}$")
     private const val IO_BUFFER_SIZE = 32 * 1024
 
-    fun scanSaves(savesDir: File): List<LocalSaveGame> {
+    fun scanSaves(
+        savesDir: File,
+        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
+    ): List<LocalSaveGame> {
         if (!savesDir.exists() || !savesDir.isDirectory) return emptyList()
         val children = savesDir.listFiles() ?: return emptyList()
         val savesByTitle = mutableMapOf<String, LocalSaveGame>()
@@ -42,7 +45,7 @@ internal object PeanutsShizukuFileHelper {
                 totalSizeBytes = stats.totalSizeBytes,
                 fileCount = stats.fileCount,
                 contentHash = stats.contentHash,
-                source = LocalSaveSource.PEANUTS_NATIVE
+                source = source
             )
 
             val existing = savesByTitle[titleName]
@@ -53,7 +56,11 @@ internal object PeanutsShizukuFileHelper {
         return savesByTitle.values.sortedByDescending { it.lastModifiedMs }
     }
 
-    fun scanSingleSave(savesDir: File, titleId: String): LocalSaveGame? {
+    fun scanSingleSave(
+        savesDir: File,
+        titleId: String,
+        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
+    ): LocalSaveGame? {
         if (!savesDir.exists() || !savesDir.isDirectory) return null
         val normalized = titleId.uppercase()
         var latest: LocalSaveGame? = null
@@ -69,7 +76,7 @@ internal object PeanutsShizukuFileHelper {
                 totalSizeBytes = stats.totalSizeBytes,
                 fileCount = stats.fileCount,
                 contentHash = stats.contentHash,
-                source = LocalSaveSource.PEANUTS_NATIVE
+                source = source
             )
             if (latest == null || candidate.lastModifiedMs > latest.lastModifiedMs) {
                 latest = candidate
@@ -190,13 +197,16 @@ internal object PeanutsShizukuFileHelper {
         saves.forEach { put(toJsonObject(it)) }
     }.toString()
 
-    fun fromJsonArray(raw: String?): List<LocalSaveGame> {
+    fun fromJsonArray(
+        raw: String?,
+        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
+    ): List<LocalSaveGame> {
         if (raw.isNullOrBlank()) return emptyList()
         val arr = JSONArray(raw)
         return buildList {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                add(fromJsonObject(obj))
+                add(fromJsonObject(obj, source))
             }
         }
     }
@@ -209,14 +219,17 @@ internal object PeanutsShizukuFileHelper {
         put("contentHash", save.contentHash)
     }
 
-    fun fromJsonObject(obj: JSONObject): LocalSaveGame = LocalSaveGame(
+    fun fromJsonObject(
+        obj: JSONObject,
+        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
+    ): LocalSaveGame = LocalSaveGame(
         titleId = obj.getString("titleId"),
         userProfileId = "",
         lastModifiedMs = obj.optLong("lastModifiedMs", 0L),
         totalSizeBytes = obj.optLong("totalSizeBytes", 0L),
         fileCount = obj.optInt("fileCount", 0),
         contentHash = obj.optString("contentHash", ""),
-        source = LocalSaveSource.PEANUTS_NATIVE
+        source = source
     )
 
     private fun findTitleDir(savesDir: File, normalizedTitleId: String): File? =

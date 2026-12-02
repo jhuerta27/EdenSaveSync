@@ -3,6 +3,7 @@ package com.jotasoft.edensavesync.data.cloud
 import android.net.Uri
 import android.util.Base64
 import com.jotasoft.edensavesync.data.storage.AppPreferences
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.RemoteSaveGame
 import com.jotasoft.edensavesync.domain.model.RemoteSavesListing
@@ -13,6 +14,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -48,11 +51,13 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
         private const val TRANSIENT_RETRY_DELAY_MS = 2_000L
         const val MAX_DUPLICATES_TRASHED_PER_PASS = 100
         private const val TRASH_CONCURRENCY = 4
+        private const val MIGRATION_CONCURRENCY = 4
     }
 
     private class RetryableDriveHttpException(message: String) : IllegalStateException(message)
 
     private val tokenLock = Any()
+    private val folderMutex = Mutex()
 
     @Volatile
     private var pendingOAuthCallback: CompletableDeferred<Uri>? = null
@@ -233,8 +238,14 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
         prefs.googleRefreshToken.isNotBlank() && prefs.googleClientId.isNotBlank()
 
     suspend fun ensureSyncFolderId(forceRefresh: Boolean = false): String = withContext(Dispatchers.IO) {
+        folderMutex.withLock {
+            ensureSyncFolderIdLocked(forceRefresh)
+        }
+    }
+
+    private fun ensureSyncFolderIdLocked(forceRefresh: Boolean): String {
         if (!forceRefresh && prefs.driveFolderId.isNotBlank()) {
-            return@withContext prefs.driveFolderId
+            return prefs.driveFolderId
         }
 
         var token = getValidAccessToken(forceRefresh = false)
@@ -261,7 +272,7 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
         )
         if (existingFolderId != null) {
             prefs.driveFolderId = existingFolderId
-            return@withContext existingFolderId
+            return existingFolderId
         }
 
         val metadata = JSONObject().apply {
@@ -281,17 +292,139 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
         }
         val folderId = JSONObject(createResp).getString("id")
         prefs.driveFolderId = folderId
-        folderId
+        return folderId
     }
 
-    suspend fun listRemoteSaves(): List<RemoteSaveGame> =
-        listRemoteSavesWithDuplicates().saves
+    private fun findAllConsoleFolderIdsLocked(
+        console: ConsolePlatform,
+        rootFolderId: String
+    ): List<String> {
+        var token = getValidAccessToken(forceRefresh = false)
+        val escapedName = console.driveFolderName.replace("'", "\\'")
+        val query = "mimeType = 'application/vnd.google-apps.folder' and name = '$escapedName' and '$rootFolderId' in parents and trashed = false"
+        val searchUrl = "$DRIVE_FILES_URL?q=${urlEncode(query)}&fields=files(id,name)&orderBy=createdTime&spaces=drive"
+        var searchConn = openConnection(url = searchUrl, method = "GET", token = token)
+        var searchResp = readResponse(searchConn)
 
-    suspend fun listRemoteSavesWithDuplicates(): RemoteSavesListing = withContext(Dispatchers.IO) {
+        if (searchConn.responseCode == 401 && canAutoRefresh()) {
+            token = getValidAccessToken(forceRefresh = true)
+            searchConn = openConnection(url = searchUrl, method = "GET", token = token)
+            searchResp = readResponse(searchConn)
+        }
+
+        if (DriveListingHelper.isRetryableHttpCode(searchConn.responseCode)) {
+            throw RetryableDriveHttpException(
+                "Error temporal buscando subcarpeta ${console.driveFolderName} en Google Drive (${searchConn.responseCode}): $searchResp"
+            )
+        }
+
+        return DriveListingHelper.parseAllFolderSearchIds(
+            responseCode = searchConn.responseCode,
+            responseBody = searchResp
+        )
+    }
+
+    private fun createConsoleFolderLocked(
+        console: ConsolePlatform,
+        rootFolderId: String
+    ): String {
+        var token = getValidAccessToken(forceRefresh = false)
+        val metadata = JSONObject().apply {
+            put("name", console.driveFolderName)
+            put("mimeType", "application/vnd.google-apps.folder")
+            put("parents", JSONArray().put(rootFolderId))
+        }
+        var createConn = openConnection(
+            url = DRIVE_FILES_URL,
+            method = "POST",
+            token = token,
+            contentType = "application/json; charset=UTF-8"
+        )
+        createConn.outputStream.use { it.write(metadata.toString().toByteArray(Charsets.UTF_8)) }
+        var createResp = readResponse(createConn)
+        if (createConn.responseCode == 401 && canAutoRefresh()) {
+            token = getValidAccessToken(forceRefresh = true)
+            createConn = openConnection(
+                url = DRIVE_FILES_URL,
+                method = "POST",
+                token = token,
+                contentType = "application/json; charset=UTF-8"
+            )
+            createConn.outputStream.use { it.write(metadata.toString().toByteArray(Charsets.UTF_8)) }
+            createResp = readResponse(createConn)
+        }
+        if (createConn.responseCode !in 200..299) {
+            throw IllegalStateException(
+                "Error creando subcarpeta ${console.driveFolderName} en Google Drive (${createConn.responseCode}): $createResp"
+            )
+        }
+        val folderId = JSONObject(createResp).getString("id")
+        prefs.setDriveConsoleFolderId(console, folderId)
+        return folderId
+    }
+
+    suspend fun findConsoleFolderId(
+        console: ConsolePlatform,
+        forceRefresh: Boolean = false
+    ): String? = withContext(Dispatchers.IO) {
+        folderMutex.withLock {
+            if (!forceRefresh) {
+                val cached = prefs.getDriveConsoleFolderId(console)
+                if (cached.isNotBlank()) return@withLock cached
+            }
+            val rootFolderId = ensureSyncFolderIdLocked(forceRefresh = forceRefresh)
+            val existingFolderId = findAllConsoleFolderIdsLocked(console, rootFolderId).firstOrNull()
+            if (existingFolderId != null) {
+                prefs.setDriveConsoleFolderId(console, existingFolderId)
+            }
+            existingFolderId
+        }
+    }
+
+    suspend fun ensureConsoleFolderId(
+        console: ConsolePlatform,
+        forceRefresh: Boolean = false
+    ): String = withContext(Dispatchers.IO) {
+        folderMutex.withLock {
+            ensureConsoleFolderIdLocked(console, forceRefresh)
+        }
+    }
+
+    private fun ensureConsoleFolderIdLocked(
+        console: ConsolePlatform,
+        forceRefresh: Boolean = false
+    ): String {
+        if (!forceRefresh) {
+            val cached = prefs.getDriveConsoleFolderId(console)
+            if (cached.isNotBlank()) return cached
+        }
+        val rootFolderId = ensureSyncFolderIdLocked(forceRefresh = forceRefresh)
+        val existingFolderId = findAllConsoleFolderIdsLocked(console, rootFolderId).firstOrNull()
+        if (existingFolderId != null) {
+            prefs.setDriveConsoleFolderId(console, existingFolderId)
+            return existingFolderId
+        }
+        return createConsoleFolderLocked(console, rootFolderId)
+    }
+
+    suspend fun listRemoteSaves(
+        consoles: Set<ConsolePlatform> = ConsolePlatform.entries.toSet(),
+        createMissingConsoleFolders: Boolean = false
+    ): List<RemoteSaveGame> =
+        listRemoteSavesWithDuplicates(consoles, createMissingConsoleFolders).saves
+
+    suspend fun listRemoteSavesWithDuplicates(
+        consoles: Set<ConsolePlatform> = ConsolePlatform.entries.toSet(),
+        createMissingConsoleFolders: Boolean = false
+    ): RemoteSavesListing = withContext(Dispatchers.IO) {
+        val targetConsoles = consoles.ifEmpty { ConsolePlatform.entries.toSet() }
         var lastError: Throwable? = null
         for (attempt in 0..1) {
             try {
-                return@withContext fetchRemoteSavesWithDuplicatesOnce()
+                return@withContext fetchRemoteSavesWithDuplicatesOnce(
+                    consoles = targetConsoles,
+                    createMissingConsoleFolders = createMissingConsoleFolders
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
@@ -305,13 +438,137 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
         throw lastError ?: IllegalStateException("Error consultando Google Drive")
     }
 
-    private suspend fun fetchRemoteSavesWithDuplicatesOnce(): RemoteSavesListing {
+    private suspend fun fetchRemoteSavesWithDuplicatesOnce(
+        consoles: Set<ConsolePlatform>,
+        createMissingConsoleFolders: Boolean
+    ): RemoteSavesListing {
+        val allCandidates = mutableListOf<RemoteSaveGame>()
+        var rootFolderId = ensureSyncFolderId()
+
+        for (console in consoles) {
+            val matchingFolderIds = folderMutex.withLock {
+                val activeRootId = ensureSyncFolderIdLocked(forceRefresh = false)
+                rootFolderId = activeRootId
+                val found = findAllConsoleFolderIdsLocked(console, activeRootId)
+                when {
+                    found.isNotEmpty() -> {
+                        prefs.setDriveConsoleFolderId(console, found.first())
+                        found
+                    }
+                    createMissingConsoleFolders -> listOf(createConsoleFolderLocked(console, activeRootId))
+                    else -> emptyList()
+                }
+            }
+
+            var canonicalFolderId = matchingFolderIds.firstOrNull()
+            val duplicateFolderIds = matchingFolderIds.drop(1)
+
+            var consoleSaves = if (canonicalFolderId != null) {
+                listSavesInFolder(
+                    initialFolderId = canonicalFolderId,
+                    console = console,
+                    refreshFolderId = {
+                        canonicalFolderId = findConsoleFolderId(console, forceRefresh = true)
+                        canonicalFolderId
+                    }
+                )
+            } else {
+                emptyList()
+            }
+
+            // Si existieran subcarpetas duplicadas del mismo nombre (p. ej. creadas por una carrera
+            // concurrente), mover todas sus partidas a la carpeta canónica sin borrar ningún archivo
+            // y enviar a la papelera la subcarpeta duplicada solo tras confirmar que quedó vacía.
+            if (canonicalFolderId != null && duplicateFolderIds.isNotEmpty()) {
+                for (dupFolderId in duplicateFolderIds) {
+                    val dupSaves = runCatching {
+                        listSavesInFolder(
+                            initialFolderId = dupFolderId,
+                            console = console,
+                            refreshFolderId = { null }
+                        )
+                    }.getOrDefault(emptyList())
+
+                    if (dupSaves.isNotEmpty()) {
+                        migrateSavesBetweenFolders(
+                            saves = dupSaves,
+                            sourceFolderId = dupFolderId,
+                            targetFolderId = canonicalFolderId!!
+                        )
+                        consoleSaves = DriveListingHelper.mergeUniqueByDriveFileId(
+                            primary = consoleSaves,
+                            secondary = dupSaves
+                        )
+                    }
+
+                    if (isFolderEmpty(dupFolderId)) {
+                        runCatching { trashSingleFile(dupFolderId) }
+                    }
+                }
+            }
+
+            if (console == ConsolePlatform.SWITCH) {
+                var activeRootId = rootFolderId
+                val legacyRootSaves = listSavesInFolder(
+                    initialFolderId = activeRootId,
+                    console = ConsolePlatform.SWITCH,
+                    refreshFolderId = {
+                        activeRootId = ensureSyncFolderId(forceRefresh = true)
+                        activeRootId
+                    }
+                )
+                if (legacyRootSaves.isNotEmpty()) {
+                    val switchFolderId = canonicalFolderId ?: ensureConsoleFolderId(ConsolePlatform.SWITCH)
+                    // Migración no destructiva: mueve únicamente la referencia de carpeta padre en Drive
+                    // de EdenSaveSync/ a EdenSaveSync/Switch/ sin borrar nunca ningún archivo.
+                    migrateSavesBetweenFolders(
+                        saves = legacyRootSaves,
+                        sourceFolderId = activeRootId,
+                        targetFolderId = switchFolderId
+                    )
+                }
+                allCandidates.addAll(
+                    DriveListingHelper.mergeUniqueByDriveFileId(
+                        primary = consoleSaves,
+                        secondary = legacyRootSaves
+                    )
+                )
+            } else {
+                allCandidates.addAll(consoleSaves)
+            }
+        }
+
+        return DriveListingHelper.selectLatestAndDuplicates(allCandidates)
+    }
+
+    private fun isFolderEmpty(folderId: String): Boolean {
+        if (folderId.isBlank()) return false
+        val query = "'$folderId' in parents and trashed = false"
+        val url = "$DRIVE_FILES_URL?q=${urlEncode(query)}&fields=files(id)&pageSize=1"
         var token = getValidAccessToken()
-        var folderId = ensureSyncFolderId()
+        var conn = openConnection(url = url, method = "GET", token = token)
+        var resp = readResponse(conn)
+        if (conn.responseCode == 401 && canAutoRefresh()) {
+            token = getValidAccessToken(forceRefresh = true)
+            conn = openConnection(url = url, method = "GET", token = token)
+            resp = readResponse(conn)
+        }
+        if (conn.responseCode !in 200..299) return false
+        val files = JSONObject(resp).optJSONArray("files") ?: JSONArray()
+        return files.length() == 0
+    }
+
+    private suspend fun listSavesInFolder(
+        initialFolderId: String,
+        console: ConsolePlatform,
+        refreshFolderId: suspend () -> String?
+    ): List<RemoteSaveGame> {
+        var token = getValidAccessToken()
+        var folderId = initialFolderId
         var refreshedFolder = false
 
         fun buildListUrl(targetFolderId: String, pageToken: String?): String {
-            val query = "'$targetFolderId' in parents and trashed = false"
+            val query = "'$targetFolderId' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false"
             val fields = "nextPageToken,files(id,name,size,modifiedTime,appProperties)"
             val base = "$DRIVE_FILES_URL?q=${urlEncode(query)}&fields=${urlEncode(fields)}&pageSize=$LIST_PAGE_SIZE"
             return if (pageToken.isNullOrBlank()) base else "$base&pageToken=${urlEncode(pageToken)}"
@@ -319,7 +576,8 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
 
         while (true) {
             var restartFromRefreshedFolder = false
-            val allCandidates = DriveListingHelper.collectPaginatedPages { pageToken ->
+            var folderMissingAfterRefresh = false
+            val items = DriveListingHelper.collectPaginatedPages { pageToken ->
                 var conn = openConnection(url = buildListUrl(folderId, pageToken), method = "GET", token = token)
                 var resp = readResponse(conn)
                 if (conn.responseCode == 401 && canAutoRefresh()) {
@@ -329,8 +587,13 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
                 }
                 if (conn.responseCode == 404 && !refreshedFolder) {
                     refreshedFolder = true
-                    folderId = ensureSyncFolderId(forceRefresh = true)
-                    restartFromRefreshedFolder = true
+                    val refreshedId = refreshFolderId()
+                    if (refreshedId.isNullOrBlank()) {
+                        folderMissingAfterRefresh = true
+                    } else {
+                        folderId = refreshedId
+                        restartFromRefreshedFolder = true
+                    }
                     return@collectPaginatedPages DrivePageResult(items = emptyList(), nextPageToken = null)
                 }
                 if (DriveListingHelper.isRetryableHttpCode(conn.responseCode)) {
@@ -339,11 +602,87 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
                 if (conn.responseCode !in 200..299) {
                     throw IllegalStateException("Error consultando Google Drive (${conn.responseCode}): $resp")
                 }
-                DriveListingHelper.parseListingPage(resp)
+                DriveListingHelper.parseListingPage(resp, console)
             }
+            if (folderMissingAfterRefresh) return emptyList()
             if (restartFromRefreshedFolder) continue
-            return DriveListingHelper.selectLatestAndDuplicates(allCandidates)
+            return items
         }
+    }
+
+    private suspend fun migrateSavesBetweenFolders(
+        saves: List<RemoteSaveGame>,
+        sourceFolderId: String,
+        targetFolderId: String
+    ) {
+        if (sourceFolderId.isBlank() || targetFolderId.isBlank() || sourceFolderId == targetFolderId) return
+        val fileIds = saves.map { it.driveFileId }.filter { it.isNotBlank() }.distinct()
+        if (fileIds.isEmpty()) return
+
+        for (chunk in fileIds.chunked(MIGRATION_CONCURRENCY)) {
+            val shouldStopEarly = AtomicBoolean(false)
+            coroutineScope {
+                chunk.map { fileId ->
+                    async {
+                        try {
+                            moveFileToFolder(
+                                fileId = fileId,
+                                targetFolderId = targetFolderId,
+                                previousParentId = sourceFolderId
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: IOException) {
+                            shouldStopEarly.set(true)
+                            false
+                        } catch (_: RetryableDriveHttpException) {
+                            shouldStopEarly.set(true)
+                            false
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+                }.awaitAll()
+            }
+            if (shouldStopEarly.get()) break
+        }
+    }
+
+    private fun moveFileToFolder(
+        fileId: String,
+        targetFolderId: String,
+        previousParentId: String
+    ): Boolean {
+        val payload = "{}".toByteArray(Charsets.UTF_8)
+        val url = "$DRIVE_FILES_URL/$fileId" +
+            "?addParents=${urlEncode(targetFolderId)}" +
+            "&removeParents=${urlEncode(previousParentId)}" +
+            "&fields=id"
+
+        fun execute(token: String): Pair<Int, String> {
+            val conn = openConnection(
+                url = url,
+                method = "PATCH",
+                token = token,
+                contentType = "application/json; charset=UTF-8"
+            )
+            conn.outputStream.use { it.write(payload) }
+            val resp = readResponse(conn)
+            return conn.responseCode to resp
+        }
+
+        var token = getValidAccessToken()
+        var (code, resp) = execute(token)
+        if (code == 401 && canAutoRefresh()) {
+            token = getValidAccessToken(forceRefresh = true)
+            val retried = execute(token)
+            code = retried.first
+            resp = retried.second
+        }
+        if (DriveListingHelper.isRetryableHttpCode(code)) {
+            throw RetryableDriveHttpException("Error temporal migrando partida a Switch ($code): $resp")
+        }
+        return code in 200..299
     }
 
     suspend fun trashRemoteFiles(
@@ -427,12 +766,13 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
             "No se puede subir una partida vacía sin archivos para ${localSave.titleId}"
         }
         var token = getValidAccessToken()
-        val folderId = if (existingDriveFileId.isNullOrBlank()) ensureSyncFolderId() else ""
+        val folderId = if (existingDriveFileId.isNullOrBlank()) ensureConsoleFolderId(localSave.console) else ""
         val titleId = localSave.titleId.uppercase()
         val nowMs = System.currentTimeMillis()
 
         val appProps = JSONObject().apply {
             put("titleId", titleId)
+            put("console", localSave.console.storageKey)
             put("gameName", gameName.take(80))
             put("lastModifiedMs", localSave.lastModifiedMs.toString())
             put("totalSizeBytes", localSave.totalSizeBytes.toString())
@@ -513,7 +853,8 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
             fileCount = localSave.fileCount,
             contentHash = localSave.contentHash,
             sourceDeviceName = deviceName,
-            uploadedAtMs = nowMs
+            uploadedAtMs = nowMs,
+            console = localSave.console
         )
     }
 

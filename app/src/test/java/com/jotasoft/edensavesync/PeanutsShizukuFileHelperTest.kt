@@ -1,6 +1,8 @@
 package com.jotasoft.edensavesync
 
 import com.jotasoft.edensavesync.data.storage.shizuku.PeanutsShizukuFileHelper
+import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuPeanutsClient
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -118,5 +120,34 @@ class PeanutsShizukuFileHelperTest {
         assertEquals(1, scanned.size)
         assertEquals(titleId, scanned.first().titleId)
         assertEquals(newerFile.length(), scanned.first().totalSizeBytes)
+    }
+
+    @Test
+    fun bananaNative_scansAndRoundTripsAsSwitch2_withCorrectPackagePath() {
+        assertEquals(
+            "/storage/emulated/0/Android/data/dev.bananative.android/files/saves",
+            ShizukuPeanutsClient.savesPathFor(LocalSaveSource.BANANA_NATIVE)
+        )
+        assertEquals(
+            "shizuku://dev.bananative.android/files/saves",
+            ShizukuPeanutsClient.shizukuUriFor(LocalSaveSource.BANANA_NATIVE)
+        )
+
+        val bananaSavesDir = tempFolder.newFolder("banana", "saves")
+        val switch2TitleId = "0400ABCD12340000"
+        val gameDir = File(bananaSavesDir, switch2TitleId).apply { mkdirs() }
+        File(gameDir, "slot0.sav").writeText("switch2-save-data")
+
+        val scanned = PeanutsShizukuFileHelper.scanSaves(bananaSavesDir, LocalSaveSource.BANANA_NATIVE)
+        assertEquals(1, scanned.size)
+        assertEquals(LocalSaveSource.BANANA_NATIVE, scanned.first().source)
+        assertEquals(ConsolePlatform.SWITCH_2, scanned.first().console)
+
+        val json = PeanutsShizukuFileHelper.toJsonArray(scanned)
+        val decoded = PeanutsShizukuFileHelper.fromJsonArray(json, LocalSaveSource.BANANA_NATIVE)
+        assertEquals(1, decoded.size)
+        assertEquals(LocalSaveSource.BANANA_NATIVE, decoded.first().source)
+        assertEquals(ConsolePlatform.SWITCH_2, decoded.first().console)
+        assertEquals(scanned.first().contentHash, decoded.first().contentHash)
     }
 }

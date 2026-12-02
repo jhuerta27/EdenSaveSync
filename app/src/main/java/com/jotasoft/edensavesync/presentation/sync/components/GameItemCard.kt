@@ -1,5 +1,6 @@
 package com.jotasoft.edensavesync.presentation.sync.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -43,8 +45,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jotasoft.edensavesync.R
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
-import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import com.jotasoft.edensavesync.domain.model.SyncRecommendation
 import com.jotasoft.edensavesync.ui.theme.AccentCyan
 import com.jotasoft.edensavesync.ui.theme.AccentGreen
@@ -62,6 +64,7 @@ fun GameItemCard(
     currentDeviceName: String,
     isBusy: Boolean,
     driveConnected: Boolean,
+    hasLocalFolderForConsole: Boolean,
     onUploadClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onRestoreBackupClick: () -> Unit,
@@ -74,14 +77,24 @@ fun GameItemCard(
         SyncRecommendation.IN_SYNC -> AccentGreen to R.string.badge_in_sync
     }
 
-    val displayTitle = if (
+    val displayTitle = when {
+        item.displayName.startsWith("Switch 2 Game (") ||
+            item.displayName.startsWith("Juego de Switch 2 (") ->
+            stringResource(R.string.switch2_game_fallback, item.titleId)
         item.displayName.startsWith("Switch Game (") ||
-        item.displayName.startsWith("Juego de Switch (")
-    ) {
-        stringResource(R.string.switch_game_fallback, item.titleId)
-    } else {
-        item.displayName
+            item.displayName.startsWith("Juego de Switch (") ->
+            stringResource(
+                if (item.console == ConsolePlatform.SWITCH_2) {
+                    R.string.switch2_game_fallback
+                } else {
+                    R.string.switch_game_fallback
+                },
+                item.titleId
+            )
+        else -> item.displayName
     }
+
+    val consoleAccent = item.console.accentColor()
 
     Card(
         colors = CardDefaults.cardColors(containerColor = CardDark),
@@ -123,13 +136,47 @@ fun GameItemCard(
                             )
                         }
                     }
-                    Text(
-                        text = stringResource(R.string.game_card_title_id, item.titleId),
-                        color = TextSecondary,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            color = consoleAccent.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, consoleAccent.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = item.console.iconRes()),
+                                    contentDescription = null,
+                                    tint = consoleAccent,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = stringResource(item.console.labelRes()),
+                                    color = consoleAccent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.game_card_title_id, item.titleId),
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Surface(
                     color = badgeColor.copy(alpha = 0.16f),
@@ -161,18 +208,23 @@ fun GameItemCard(
                     headerColor = AccentCyan,
                     primaryLine = item.localSave?.let { formatDateTime(it.lastModifiedMs) },
                     secondaryLine = item.localSave?.let { local ->
-                        val sourceLabel = stringResource(
-                            when (local.source) {
-                                LocalSaveSource.EDEN -> R.string.source_label_eden
-                                LocalSaveSource.PEANUTS_NATIVE -> R.string.source_label_peanuts
-                            }
-                        )
+                        val sourceLabel = stringResource(local.source.labelRes())
                         stringResource(
                             R.string.game_card_stats_with_source,
                             sourceLabel,
                             formatBytes(local.totalSizeBytes),
                             local.fileCount
                         )
+                    },
+                    secondaryLeadingIcon = item.localSave?.let { local ->
+                        {
+                            EmulatorLogo(
+                                source = local.source,
+                                renderSize = 14.dp,
+                                fallbackTint = TextSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     },
                     emptyLabel = stringResource(R.string.game_card_no_local),
                     modifier = Modifier.weight(1f)
@@ -221,7 +273,7 @@ fun GameItemCard(
                         }
                     }
 
-                    if (item.remoteSave != null && driveConnected) {
+                    if (item.remoteSave != null && driveConnected && hasLocalFolderForConsole) {
                         FilledTonalButton(
                             onClick = onDownloadClick,
                             enabled = !isBusy,
@@ -244,7 +296,7 @@ fun GameItemCard(
                         }
                     }
 
-                    if (item.localBackupsCount > 0) {
+                    if (item.localBackupsCount > 0 && hasLocalFolderForConsole) {
                         OutlinedButton(
                             onClick = onRestoreBackupClick,
                             enabled = !isBusy,
@@ -285,7 +337,8 @@ private fun SaveComparisonPane(
     primaryLine: String?,
     secondaryLine: String?,
     emptyLabel: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    secondaryLeadingIcon: (@Composable () -> Unit)? = null
 ) {
     Surface(
         color = BgDark.copy(alpha = 0.65f),
@@ -309,13 +362,19 @@ private fun SaveComparisonPane(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
-                Text(
-                    text = secondaryLine,
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    secondaryLeadingIcon?.invoke()
+                    Text(
+                        text = secondaryLine,
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             } else {
                 Text(
                     text = emptyLabel,

@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.jotasoft.edensavesync.R
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import com.jotasoft.edensavesync.domain.repository.AuthRepository
@@ -38,8 +39,7 @@ class EdenSyncViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(
         EdenSyncUiState(
             deviceName = authRepository.getDeviceName(),
-            edenFolderUri = storageRepository.getFolderUriString(LocalSaveSource.EDEN)?.let(Uri::parse),
-            peanutsFolderUri = storageRepository.getFolderUriString(LocalSaveSource.PEANUTS_NATIVE)?.let(Uri::parse),
+            folderUris = loadInitialFolderUris(),
             isGoogleDriveConnected = authRepository.isGoogleDriveConfigured()
         )
     )
@@ -49,16 +49,23 @@ class EdenSyncViewModel @Inject constructor(
         refreshAll()
     }
 
+    private fun loadInitialFolderUris(): Map<LocalSaveSource, Uri> =
+        LocalSaveSource.entries.mapNotNull { source ->
+            storageRepository.getFolderUriString(source)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { source to Uri.parse(it) }
+        }.toMap()
+
     fun onFolderSelected(source: LocalSaveSource, uri: Uri) {
         storageRepository.setFolderUriString(uri.toString(), source)
         val bannerRes = when (source) {
             LocalSaveSource.EDEN -> R.string.msg_folder_linked
             LocalSaveSource.PEANUTS_NATIVE -> R.string.msg_peanuts_folder_linked
+            LocalSaveSource.BANANA_NATIVE -> R.string.msg_banana_folder_linked
         }
         _uiState.update { state ->
             state.copy(
-                edenFolderUri = if (source == LocalSaveSource.EDEN) uri else state.edenFolderUri,
-                peanutsFolderUri = if (source == LocalSaveSource.PEANUTS_NATIVE) uri else state.peanutsFolderUri,
+                folderUris = state.folderUris + (source to uri),
                 statusBannerMessage = StringResource(bannerRes),
                 isStatusError = false
             )
@@ -71,17 +78,21 @@ class EdenSyncViewModel @Inject constructor(
         val bannerRes = when (source) {
             LocalSaveSource.EDEN -> R.string.msg_folder_unlinked
             LocalSaveSource.PEANUTS_NATIVE -> R.string.msg_peanuts_folder_unlinked
+            LocalSaveSource.BANANA_NATIVE -> R.string.msg_banana_folder_unlinked
         }
         _uiState.update { state ->
             state.copy(
-                edenFolderUri = if (source == LocalSaveSource.EDEN) null else state.edenFolderUri,
-                peanutsFolderUri = if (source == LocalSaveSource.PEANUTS_NATIVE) null else state.peanutsFolderUri,
+                folderUris = state.folderUris - source,
                 activeProfileId = if (source == LocalSaveSource.EDEN) "" else state.activeProfileId,
                 statusBannerMessage = StringResource(bannerRes),
                 isStatusError = false
             )
         }
         refreshAll()
+    }
+
+    fun selectConsoleFilter(console: ConsolePlatform?) {
+        _uiState.update { it.copy(selectedConsoleFilter = console) }
     }
 
     fun updateDeviceName(newName: String) {
@@ -117,14 +128,18 @@ class EdenSyncViewModel @Inject constructor(
         refreshAll()
     }
 
-    fun renameGame(titleId: String, customName: String) {
-        saveSyncRepository.renameGame(titleId, customName)
+    fun renameGame(
+        titleId: String,
+        customName: String,
+        console: ConsolePlatform = ConsolePlatform.SWITCH
+    ) {
+        saveSyncRepository.renameGame(titleId, customName, console)
         val trimmed = customName.trim()
         if (trimmed.isNotEmpty()) {
             _uiState.update { state ->
                 state.copy(
                     games = state.games.map { item ->
-                        if (item.titleId.equals(titleId, ignoreCase = true)) {
+                        if (item.console == console && item.titleId.equals(titleId, ignoreCase = true)) {
                             item.copy(displayName = trimmed)
                         } else {
                             item
@@ -161,10 +176,17 @@ class EdenSyncViewModel @Inject constructor(
                 val (profileId, list) = scanGamesUseCase()
                 val scanWarning = storageRepository.consumeLastScanWarning()
                 _uiState.update { state ->
+                    val currentFilter = state.selectedConsoleFilter
+                    val validFilter = if (currentFilter != null && list.any { it.console == currentFilter }) {
+                        currentFilter
+                    } else {
+                        null
+                    }
                     state.copy(
                         isScanning = false,
                         activeProfileId = profileId,
                         games = list,
+                        selectedConsoleFilter = validFilter,
                         statusBannerMessage = scanWarning?.let(StringResource::invoke) ?: state.statusBannerMessage,
                         isStatusError = if (scanWarning != null) true else state.isStatusError
                     )

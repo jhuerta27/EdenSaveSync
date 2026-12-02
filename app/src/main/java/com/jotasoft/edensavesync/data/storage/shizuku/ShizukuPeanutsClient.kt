@@ -10,6 +10,7 @@ import android.os.IBinder
 import android.os.RemoteException
 import com.jotasoft.edensavesync.R
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
+import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -41,12 +42,29 @@ class ShizukuPeanutsClient @Inject constructor(
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
         const val SHIZUKU_PEANUTS_URI = "shizuku://dev.nxnative.android.peanuts/files/saves"
         const val PEANUTS_SAVES_PATH = "/storage/emulated/0/Android/data/dev.nxnative.android.peanuts/files/saves"
+        const val SHIZUKU_BANANA_URI = "shizuku://dev.bananative.android/files/saves"
+        const val BANANA_SAVES_PATH = "/storage/emulated/0/Android/data/dev.bananative.android/files/saves"
         private const val SHIZUKU_PERMISSION_REQUEST_CODE = 202612
         private const val SERVICE_BIND_TIMEOUT_MS = 10_000L
         private const val MIN_VALID_ZIP_BYTES = 22L
 
         fun isShizukuUri(uri: Uri?): Boolean =
             uri?.scheme.equals("shizuku", ignoreCase = true)
+
+        fun supportsShizuku(source: LocalSaveSource): Boolean =
+            source == LocalSaveSource.PEANUTS_NATIVE || source == LocalSaveSource.BANANA_NATIVE
+
+        fun shizukuUriFor(source: LocalSaveSource): String = when (source) {
+            LocalSaveSource.PEANUTS_NATIVE -> SHIZUKU_PEANUTS_URI
+            LocalSaveSource.BANANA_NATIVE -> SHIZUKU_BANANA_URI
+            LocalSaveSource.EDEN -> error("Eden no utiliza Shizuku")
+        }
+
+        fun savesPathFor(source: LocalSaveSource): String = when (source) {
+            LocalSaveSource.PEANUTS_NATIVE -> PEANUTS_SAVES_PATH
+            LocalSaveSource.BANANA_NATIVE -> BANANA_SAVES_PATH
+            LocalSaveSource.EDEN -> error("Eden no utiliza Shizuku")
+        }
     }
 
     private val bindMutex = Mutex()
@@ -107,22 +125,34 @@ class ShizukuPeanutsClient @Inject constructor(
         }
     }
 
-    suspend fun scanLocalSaves(): List<LocalSaveGame> = withContext(Dispatchers.IO) {
-        val raw = withService { service -> service.scanSavesJson(PEANUTS_SAVES_PATH) }
-        PeanutsShizukuFileHelper.fromJsonArray(raw)
+    suspend fun scanLocalSaves(
+        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
+    ): List<LocalSaveGame> = withContext(Dispatchers.IO) {
+        val savesPath = savesPathFor(source)
+        val raw = withService { service -> service.scanSavesJson(savesPath) }
+        PeanutsShizukuFileHelper.fromJsonArray(raw, source)
     }
 
-    suspend fun scanSingleSave(titleId: String): LocalSaveGame? = withContext(Dispatchers.IO) {
-        val raw = withService { service -> service.scanSingleSaveJson(PEANUTS_SAVES_PATH, titleId) }
+    suspend fun scanSingleSave(
+        titleId: String,
+        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
+    ): LocalSaveGame? = withContext(Dispatchers.IO) {
+        val savesPath = savesPathFor(source)
+        val raw = withService { service -> service.scanSingleSaveJson(savesPath, titleId) }
             ?: return@withContext null
-        PeanutsShizukuFileHelper.fromJsonObject(JSONObject(raw))
+        PeanutsShizukuFileHelper.fromJsonObject(JSONObject(raw), source)
     }
 
-    suspend fun exportSaveToZip(titleId: String, destZipFile: File): Boolean = withContext(Dispatchers.IO) {
-        val transferZip = createTransferZipFile("export_${titleId}_${System.currentTimeMillis()}.zip")
+    suspend fun exportSaveToZip(
+        titleId: String,
+        destZipFile: File,
+        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
+    ): Boolean = withContext(Dispatchers.IO) {
+        val savesPath = savesPathFor(source)
+        val transferZip = createTransferZipFile("export_${source.name.lowercase()}_${titleId}_${System.currentTimeMillis()}.zip")
         try {
             val exported = withService { service ->
-                service.exportTitleSaveToZip(PEANUTS_SAVES_PATH, titleId, transferZip.absolutePath)
+                service.exportTitleSaveToZip(savesPath, titleId, transferZip.absolutePath)
             }
             if (!exported || !transferZip.exists() || transferZip.length() <= MIN_VALID_ZIP_BYTES) {
                 return@withContext false
@@ -138,16 +168,18 @@ class ShizukuPeanutsClient @Inject constructor(
     suspend fun importSaveFromZip(
         titleId: String,
         srcZipFile: File,
+        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE,
         onBackupExported: (File) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
         if (!srcZipFile.exists() || srcZipFile.length() <= MIN_VALID_ZIP_BYTES) return@withContext false
+        val savesPath = savesPathFor(source)
 
-        // Crear respaldo previo si existía una partida en Peanuts Native
-        val backupTransferZip = createTransferZipFile("backup_${titleId}_${System.currentTimeMillis()}.zip")
+        // Crear respaldo previo si existía una partida en la carpeta destino
+        val backupTransferZip = createTransferZipFile("backup_${source.name.lowercase()}_${titleId}_${System.currentTimeMillis()}.zip")
         try {
             val hadExisting = runCatching {
                 withService { service ->
-                    service.exportTitleSaveToZip(PEANUTS_SAVES_PATH, titleId, backupTransferZip.absolutePath)
+                    service.exportTitleSaveToZip(savesPath, titleId, backupTransferZip.absolutePath)
                 }
             }.getOrDefault(false)
             if (hadExisting && backupTransferZip.exists() && backupTransferZip.length() > MIN_VALID_ZIP_BYTES) {
@@ -157,11 +189,11 @@ class ShizukuPeanutsClient @Inject constructor(
             if (backupTransferZip.exists()) backupTransferZip.delete()
         }
 
-        val importTransferZip = createTransferZipFile("import_${titleId}_${System.currentTimeMillis()}.zip")
+        val importTransferZip = createTransferZipFile("import_${source.name.lowercase()}_${titleId}_${System.currentTimeMillis()}.zip")
         try {
             srcZipFile.copyTo(importTransferZip, overwrite = true)
             withService { service ->
-                service.importTitleSaveFromZip(PEANUTS_SAVES_PATH, titleId, importTransferZip.absolutePath)
+                service.importTitleSaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
             }
         } finally {
             if (importTransferZip.exists()) importTransferZip.delete()

@@ -9,4 +9,7 @@ data class LocalSaveGame(
     val contentHash: String,
     val source: LocalSaveSource = LocalSaveSource.EDEN,
     val isMirroredAcrossAllConfiguredSources: Boolean = true
-)
+) {
+    val console: ConsolePlatform
+        get() = source.console
+}

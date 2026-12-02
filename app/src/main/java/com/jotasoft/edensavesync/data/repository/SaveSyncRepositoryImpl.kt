@@ -4,6 +4,7 @@ import android.content.Context
 import com.jotasoft.edensavesync.data.catalog.SwitchTitleCatalog
 import com.jotasoft.edensavesync.data.scheduler.ScheduledSyncScheduler
 import com.jotasoft.edensavesync.data.storage.AppPreferences
+import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.RemoteSaveGame
@@ -38,7 +39,9 @@ class SaveSyncRepositoryImpl @Inject constructor(
     }
 
     private suspend fun scanGamesWithDuplicates(): ScanForSyncResult = coroutineScope {
-        val catalogJob = async { SwitchTitleCatalog.ensureLoaded(context, prefs) }
+        val configuredConsoles = storageRepo.getConfiguredConsoles()
+        val remoteConsolesToScan = configuredConsoles.ifEmpty { ConsolePlatform.entries.toSet() }
+        val catalogJob = async { SwitchTitleCatalog.ensureLoaded(context, prefs, remoteConsolesToScan) }
         val localDeferred = async {
             if (storageRepo.isFolderConfigured()) {
                 storageRepo.scanLocalSaves()
@@ -48,7 +51,10 @@ class SaveSyncRepositoryImpl @Inject constructor(
         }
         val remoteDeferred = async {
             if (cloudRepo.isConfigured()) {
-                cloudRepo.listRemoteSavesWithDuplicates()
+                cloudRepo.listRemoteSavesWithDuplicates(
+                    consoles = remoteConsolesToScan,
+                    createMissingConsoleFolders = configuredConsoles.isNotEmpty()
+                )
             } else {
                 RemoteSavesListing(saves = emptyList(), staleDuplicateFileIds = emptyList())
             }
@@ -89,7 +95,9 @@ class SaveSyncRepositoryImpl @Inject constructor(
             storageRepo = storageRepo,
             cloudRepo = cloudRepo,
             deviceName = prefs.deviceName,
-            onRecordSynced = prefs::recordSyncedTitle
+            onRecordSynced = { titleId, contentHash, remoteTs, localTs ->
+                prefs.recordSyncedTitle(titleId, contentHash, remoteTs, localTs, item.console)
+            }
         )
     }
 
@@ -100,8 +108,12 @@ class SaveSyncRepositoryImpl @Inject constructor(
             storageRepo = storageRepo,
             cloudRepo = cloudRepo,
             getCustomGameNames = prefs::getCustomGameNames,
-            setCustomGameName = prefs::setCustomGameName,
-            onRecordSynced = prefs::recordSyncedTitle
+            setCustomGameName = { titleId, name ->
+                prefs.setCustomGameName(titleId, name, item.console)
+            },
+            onRecordSynced = { titleId, contentHash, remoteTs, localTs ->
+                prefs.recordSyncedTitle(titleId, contentHash, remoteTs, localTs, item.console)
+            }
         )
     }
 
@@ -109,18 +121,18 @@ class SaveSyncRepositoryImpl @Inject constructor(
         SaveSyncOperations.restoreLatestBackup(item, storageRepo)
     }
 
-    override fun renameGame(titleId: String, customName: String) =
-        prefs.setCustomGameName(titleId, customName)
+    override fun renameGame(titleId: String, customName: String, console: ConsolePlatform) =
+        prefs.setCustomGameName(titleId, customName, console)
 
     private fun mergeLocalAndRemote(
         locals: List<LocalSaveGame>,
         remotes: List<RemoteSaveGame>
-    ): List<GameSyncItem> = SaveReconciler.mergeLocalAndRemote(
+    ): List<GameSyncItem> = SaveReconciler.mergeLocalAndRemoteByConsole(
         locals = locals,
         remotes = remotes,
         syncedRecords = prefs.getSyncedRecords(),
         customNames = prefs.getCustomGameNames(),
-        getLocalBackupCount = storageRepo::getLocalBackupCount
+        getLocalBackupCount = { console, titleId -> storageRepo.getLocalBackupCount(titleId, console) }
     )
 }
 
@@ -163,7 +175,10 @@ internal object SaveSyncOperations {
         val games = scanResult.games
         val scanWarning = storageRepo.consumeLastScanWarning()
         val toUpload = games.filter { it.recommendation == SyncRecommendation.UPLOAD_TO_CLOUD }
-        val toDownload = games.filter { it.recommendation == SyncRecommendation.DOWNLOAD_FROM_CLOUD }
+        val toDownload = games.filter {
+            it.recommendation == SyncRecommendation.DOWNLOAD_FROM_CLOUD &&
+                storageRepo.getConfiguredSources(it.console).isNotEmpty()
+        }
 
         var uploaded = 0
         var downloaded = 0
@@ -184,7 +199,7 @@ internal object SaveSyncOperations {
                     2_000L
                 }
                 delayProvider(remainingCooldown)
-                val recheckedLocal = storageRepo.scanSingleSave(item.titleId)
+                val recheckedLocal = storageRepo.scanSingleSave(item.titleId, item.console)
                 if (!ScheduledSyncScheduler.isLocalSaveStableForAutoUpload(
                         initial = initialLocal,
                         rechecked = recheckedLocal,
@@ -250,9 +265,9 @@ internal object SaveSyncOperations {
         if (local.fileCount == 0 || local.totalSizeBytes == 0L) {
             throw IllegalStateException("No se puede subir una partida vacía sin archivos para ${item.displayName}")
         }
-        val tempZip = File(cacheDir, "upload_${item.titleId}.zip")
+        val tempZip = File(cacheDir, "upload_${item.console.storageKey}_${item.titleId}.zip")
         try {
-            if (!storageRepo.exportSaveToZip(item.titleId, tempZip, local.source)) {
+            if (!storageRepo.exportSaveToZip(item.titleId, tempZip, local.source, item.console)) {
                 throw IllegalStateException("No se pudo empaquetar la partida local de ${item.titleId}")
             }
             val remote = cloudRepo.uploadSaveZip(
@@ -263,18 +278,23 @@ internal object SaveSyncOperations {
                 existingDriveFileId = item.remoteSave?.driveFileId
             )
             // Registrar inmediatamente el estado sincronizado con Drive para evitar subidas duplicadas
-            // si falla la réplica posterior hacia la otra carpeta local.
+            // si falla la réplica posterior hacia otra carpeta local de la misma consola.
             onRecordSynced(
                 item.titleId,
                 local.contentHash,
                 remote.lastModifiedMs,
                 if (local.lastModifiedMs > 0L) local.lastModifiedMs else remote.lastModifiedMs
             )
-            // Si hay otras carpetas locales vinculadas (p. ej. Eden <-> Peanuts Native),
-            // replicar la versión más reciente para que todas queden igualadas.
-            val otherLocalTargets = storageRepo.getConfiguredSources() - local.source
+            // Si hay otras carpetas locales vinculadas de LA MISMA CONSOLA (p. ej. Eden <-> Peanuts Native),
+            // replicar la versión más reciente para que queden igualadas sin afectar a otras consolas.
+            val otherLocalTargets = storageRepo.getConfiguredSources(item.console) - local.source
             if (otherLocalTargets.isNotEmpty()) {
-                storageRepo.importSaveFromZip(item.titleId, tempZip, otherLocalTargets).onFailure { mirrorErr ->
+                storageRepo.importSaveFromZip(
+                    titleId = item.titleId,
+                    srcZipFile = tempZip,
+                    targets = otherLocalTargets,
+                    console = item.console
+                ).onFailure { mirrorErr ->
                     if (mirrorErr is CancellationException) throw mirrorErr
                     throw IllegalStateException(
                         "Subida a Google Drive completada, pero falló la réplica local: ${mirrorErr.message}",
@@ -298,14 +318,19 @@ internal object SaveSyncOperations {
     ): Result<Unit> = runCatching {
         val remote = item.remoteSave
             ?: throw IllegalStateException("No existe partida en la nube para ${item.displayName}")
+        val consoleTargets = storageRepo.getConfiguredSources(item.console)
+        if (consoleTargets.isEmpty()) {
+            throw IllegalStateException(
+                "No hay ninguna carpeta local vinculada para ${item.console.driveFolderName}"
+            )
+        }
         val local = item.localSave
-        val tempZip = File(cacheDir, "download_${item.titleId}.zip")
+        val tempZip = File(cacheDir, "download_${item.console.storageKey}_${item.titleId}.zip")
         try {
-            // Si una carpeta local ya coincide exactamente con Drive y solo falta replicar a otra
-            // carpeta local vinculada, replicar localmente sin descargar de nuevo ni sobrescribir
-            // el origen ya sincronizado.
+            // Si una carpeta local de esta consola ya coincide exactamente con Drive y solo falta
+            // replicar a otra carpeta local de la misma consola, replicar localmente sin descargar de nuevo.
             val otherLocalTargets = if (local != null) {
-                storageRepo.getConfiguredSources() - local.source
+                consoleTargets - local.source
             } else {
                 emptySet()
             }
@@ -314,21 +339,32 @@ internal object SaveSyncOperations {
                 local.contentHash == remote.contentHash &&
                 !local.isMirroredAcrossAllConfiguredSources &&
                 otherLocalTargets.isNotEmpty() &&
-                storageRepo.exportSaveToZip(item.titleId, tempZip, local.source)
+                storageRepo.exportSaveToZip(item.titleId, tempZip, local.source, item.console)
 
             if (canMirrorLocally) {
-                storageRepo.importSaveFromZip(item.titleId, tempZip, otherLocalTargets).getOrThrow()
+                storageRepo.importSaveFromZip(
+                    titleId = item.titleId,
+                    srcZipFile = tempZip,
+                    targets = otherLocalTargets,
+                    console = item.console
+                ).getOrThrow()
             } else {
                 cloudRepo.downloadSaveZip(remote.driveFileId, tempZip)
-                storageRepo.importSaveFromZip(item.titleId, tempZip).getOrThrow()
+                storageRepo.importSaveFromZip(
+                    titleId = item.titleId,
+                    srcZipFile = tempZip,
+                    targets = consoleTargets,
+                    console = item.console
+                ).getOrThrow()
             }
+            val recordKey = AppPreferences.recordKey(item.console, item.titleId)
             if (remote.gameName.isNotBlank() &&
-                !remote.gameName.startsWith("Juego de Switch") &&
-                getCustomGameNames()[item.titleId].isNullOrBlank()
+                !SaveReconciler.isFallbackGameName(remote.gameName) &&
+                getCustomGameNames()[recordKey].isNullOrBlank()
             ) {
                 setCustomGameName(item.titleId, remote.gameName)
             }
-            val updatedLocal = storageRepo.scanSingleSave(item.titleId)
+            val updatedLocal = storageRepo.scanSingleSave(item.titleId, item.console)
             val effectiveHash = updatedLocal?.contentHash?.takeIf { it.isNotBlank() } ?: remote.contentHash
             val effectiveLocalTs = updatedLocal?.lastModifiedMs?.takeIf { it > 0L } ?: remote.lastModifiedMs
             onRecordSynced(item.titleId, effectiveHash, remote.lastModifiedMs, effectiveLocalTs)
@@ -341,6 +377,6 @@ internal object SaveSyncOperations {
         item: GameSyncItem,
         storageRepo: EdenStorageRepository
     ): Result<Unit> = runCatching {
-        storageRepo.restoreLatestBackup(item.titleId).getOrThrow()
+        storageRepo.restoreLatestBackup(item.titleId, item.console).getOrThrow()
     }.onFailure { if (it is CancellationException) throw it }
 }

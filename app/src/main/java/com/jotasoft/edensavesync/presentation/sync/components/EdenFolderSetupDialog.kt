@@ -2,7 +2,11 @@ package com.jotasoft.edensavesync.presentation.sync.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -15,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +33,17 @@ import com.jotasoft.edensavesync.ui.theme.AccentPurple
 import com.jotasoft.edensavesync.ui.theme.DangerRed
 import com.jotasoft.edensavesync.ui.theme.gamepadFocusable
 
+private data class FolderDialogResources(
+    val titleRes: Int,
+    val introRes: Int,
+    val optionATitleRes: Int,
+    val optionAStepsRes: Int,
+    val optionAButtonRes: Int,
+    val optionBTitleRes: Int,
+    val optionBDescRes: Int,
+    val optionBButtonRes: Int
+)
+
 @Composable
 fun EdenFolderSetupDialog(
     source: LocalSaveSource,
@@ -37,49 +53,56 @@ fun EdenFolderSetupDialog(
     onPickDocumentsProvider: () -> Unit,
     onUnlink: () -> Unit
 ) {
-    val isPeanuts = source == LocalSaveSource.PEANUTS_NATIVE
-    val titleRes = if (isPeanuts) R.string.dialog_peanuts_folder_title else R.string.dialog_folder_title
-    val introRes = if (isPeanuts) R.string.dialog_peanuts_folder_intro else R.string.dialog_folder_intro
-    val optionATitleRes = if (isPeanuts) {
-        R.string.dialog_peanuts_folder_option_a_title
-    } else {
-        R.string.dialog_folder_option_a_title
-    }
-    val optionAStepsRes = if (isPeanuts) {
-        R.string.dialog_peanuts_folder_option_a_steps
-    } else {
-        R.string.dialog_folder_option_a_steps
-    }
-    val optionAButtonRes = if (isPeanuts) {
-        R.string.dialog_peanuts_folder_option_a_button
-    } else {
-        R.string.dialog_folder_option_a_button
-    }
-    val optionBTitleRes = if (isPeanuts) {
-        R.string.dialog_peanuts_folder_option_b_title
-    } else {
-        R.string.dialog_folder_option_b_title
-    }
-    val optionBDescRes = if (isPeanuts) {
-        R.string.dialog_peanuts_folder_option_b_desc
-    } else {
-        R.string.dialog_folder_option_b_desc
-    }
-    val optionBButtonRes = if (isPeanuts) {
-        R.string.dialog_peanuts_folder_option_b_button
-    } else {
-        R.string.dialog_folder_option_b_button
+    val res = when (source) {
+        LocalSaveSource.EDEN -> FolderDialogResources(
+            titleRes = R.string.dialog_folder_title,
+            introRes = R.string.dialog_folder_intro,
+            optionATitleRes = R.string.dialog_folder_option_a_title,
+            optionAStepsRes = R.string.dialog_folder_option_a_steps,
+            optionAButtonRes = R.string.dialog_folder_option_a_button,
+            optionBTitleRes = R.string.dialog_folder_option_b_title,
+            optionBDescRes = R.string.dialog_folder_option_b_desc,
+            optionBButtonRes = R.string.dialog_folder_option_b_button
+        )
+        LocalSaveSource.PEANUTS_NATIVE -> FolderDialogResources(
+            titleRes = R.string.dialog_peanuts_folder_title,
+            introRes = R.string.dialog_peanuts_folder_intro,
+            optionATitleRes = R.string.dialog_peanuts_folder_option_a_title,
+            optionAStepsRes = R.string.dialog_peanuts_folder_option_a_steps,
+            optionAButtonRes = R.string.dialog_peanuts_folder_option_a_button,
+            optionBTitleRes = R.string.dialog_peanuts_folder_option_b_title,
+            optionBDescRes = R.string.dialog_peanuts_folder_option_b_desc,
+            optionBButtonRes = R.string.dialog_peanuts_folder_option_b_button
+        )
+        LocalSaveSource.BANANA_NATIVE -> FolderDialogResources(
+            titleRes = R.string.dialog_banana_folder_title,
+            introRes = R.string.dialog_banana_folder_intro,
+            optionATitleRes = R.string.dialog_banana_folder_option_a_title,
+            optionAStepsRes = R.string.dialog_banana_folder_option_a_steps,
+            optionAButtonRes = R.string.dialog_banana_folder_option_a_button,
+            optionBTitleRes = R.string.dialog_banana_folder_option_b_title,
+            optionBDescRes = R.string.dialog_banana_folder_option_b_desc,
+            optionBButtonRes = R.string.dialog_banana_folder_option_b_button
+        )
     }
 
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         AlertDialog(
             onDismissRequest = onDismiss,
             title = {
-                Text(
-                    text = stringResource(titleRes),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    EmulatorLogo(
+                        source = source,
+                        renderSize = 28.dp,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(res.titleRes),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                }
             },
             text = {
                 Column(
@@ -87,18 +110,18 @@ fun EdenFolderSetupDialog(
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = stringResource(introRes),
+                        text = stringResource(res.introRes),
                         fontSize = 13.sp
                     )
                     HorizontalDivider()
                     Text(
-                        text = stringResource(optionATitleRes),
+                        text = stringResource(res.optionATitleRes),
                         fontWeight = FontWeight.SemiBold,
                         color = AccentCyan,
                         fontSize = 13.sp
                     )
                     Text(
-                        text = stringResource(optionAStepsRes),
+                        text = stringResource(res.optionAStepsRes),
                         fontSize = 12.sp
                     )
                     Button(
@@ -110,18 +133,18 @@ fun EdenFolderSetupDialog(
                                 onClick = onPickDocumentsProvider
                             )
                     ) {
-                        Text(stringResource(optionAButtonRes))
+                        Text(stringResource(res.optionAButtonRes))
                     }
 
                     HorizontalDivider()
                     Text(
-                        text = stringResource(optionBTitleRes),
+                        text = stringResource(res.optionBTitleRes),
                         fontWeight = FontWeight.SemiBold,
                         color = AccentPurple,
                         fontSize = 13.sp
                     )
                     Text(
-                        text = stringResource(optionBDescRes),
+                        text = stringResource(res.optionBDescRes),
                         fontSize = 12.sp
                     )
                     OutlinedButton(
@@ -133,7 +156,7 @@ fun EdenFolderSetupDialog(
                                 onClick = onPickDirectAndroidData
                             )
                     ) {
-                        Text(stringResource(optionBButtonRes))
+                        Text(stringResource(res.optionBButtonRes))
                     }
 
                     if (isLinked) {
