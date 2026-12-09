@@ -203,6 +203,8 @@ class EdenSyncViewModel @Inject constructor(
                         isStatusError = true
                     )
                 }
+            } finally {
+                _uiState.update { it.copy(isScanning = false) }
             }
         }
     }
@@ -272,6 +274,8 @@ class EdenSyncViewModel @Inject constructor(
                         isStatusError = true
                     )
                 }
+            } finally {
+                _uiState.update { it.copy(isSyncing = false, syncProgressMessage = null) }
             }
         }
     }
@@ -324,36 +328,40 @@ class EdenSyncViewModel @Inject constructor(
                     isStatusError = false
                 )
             }
-            val result = runCatching { action().getOrThrow() }
-            result.fold(
-                onSuccess = {
-                    _uiState.update {
-                        it.copy(
-                            isSyncing = false,
-                            syncProgressMessage = null,
-                            isGoogleDriveConnected = if (updateDriveStatusOnSuccess) {
-                                authRepository.isGoogleDriveConfigured()
-                            } else {
-                                it.isGoogleDriveConnected
-                            },
-                            statusBannerMessage = onSuccessMessage(),
-                            isStatusError = false
-                        )
+            try {
+                val result = runCatching { action().getOrThrow() }
+                result.fold(
+                    onSuccess = {
+                        _uiState.update {
+                            it.copy(
+                                isSyncing = false,
+                                syncProgressMessage = null,
+                                isGoogleDriveConnected = if (updateDriveStatusOnSuccess) {
+                                    authRepository.isGoogleDriveConfigured()
+                                } else {
+                                    it.isGoogleDriveConnected
+                                },
+                                statusBannerMessage = onSuccessMessage(),
+                                isStatusError = false
+                            )
+                        }
+                        refreshAll()
+                    },
+                    onFailure = { err ->
+                        if (err is CancellationException) throw err
+                        _uiState.update {
+                            it.copy(
+                                isSyncing = false,
+                                syncProgressMessage = null,
+                                statusBannerMessage = onErrorMessage(err),
+                                isStatusError = true
+                            )
+                        }
                     }
-                    refreshAll()
-                },
-                onFailure = { err ->
-                    if (err is CancellationException) throw err
-                    _uiState.update {
-                        it.copy(
-                            isSyncing = false,
-                            syncProgressMessage = null,
-                            statusBannerMessage = onErrorMessage(err),
-                            isStatusError = true
-                        )
-                    }
-                }
-            )
+                )
+            } finally {
+                _uiState.update { it.copy(isSyncing = false, syncProgressMessage = null) }
+            }
         }
     }
 }

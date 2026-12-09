@@ -18,7 +18,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.io.File
@@ -292,7 +292,7 @@ class ShizukuFileClient @Inject constructor(
             .debuggable(false)
             .version(4)
 
-        withTimeout(SERVICE_BIND_TIMEOUT_MS) {
+        withTimeoutOrNull(SERVICE_BIND_TIMEOUT_MS) {
             suspendCancellableCoroutine { cont ->
                 val connection = object : ServiceConnection {
                     override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -327,6 +327,6 @@ class ShizukuFileClient @Inject constructor(
                 }
                 Shizuku.bindUserService(args, connection)
             }
-        }
+        } ?: throw IllegalStateException(context.getString(R.string.msg_shizuku_bind_failed))
     }
 }
