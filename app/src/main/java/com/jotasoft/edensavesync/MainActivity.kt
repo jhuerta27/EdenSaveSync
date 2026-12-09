@@ -15,7 +15,7 @@ import com.jotasoft.edensavesync.data.device.GamepadInputHandler
 import com.jotasoft.edensavesync.data.device.GamepadScrollController
 import com.jotasoft.edensavesync.data.scheduler.ScheduledSyncScheduler
 import com.jotasoft.edensavesync.data.storage.EdenStorageManager
-import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuPeanutsClient
+import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuFileClient
 import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuStatus
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import com.jotasoft.edensavesync.presentation.sync.EdenSyncViewModel
@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
     lateinit var storageManager: EdenStorageManager
 
     @Inject
-    lateinit var shizukuPeanutsClient: ShizukuPeanutsClient
+    lateinit var shizukuFileClient: ShizukuFileClient
 
     @Inject
     lateinit var scheduledSyncScheduler: ScheduledSyncScheduler
@@ -113,16 +113,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun connectWithShizuku(source: LocalSaveSource) {
-        if (!ShizukuPeanutsClient.supportsShizuku(source)) return
+        if (!ShizukuFileClient.supportsShizuku(source)) return
         cancelShizukuPermissionListener?.invoke()
         cancelShizukuPermissionListener = null
-        val shizukuUri = ShizukuPeanutsClient.shizukuUriFor(source).toUri()
-        when (shizukuPeanutsClient.checkStatus()) {
+        val shizukuUri = ShizukuFileClient.shizukuUriFor(source).toUri()
+        when (shizukuFileClient.checkStatus()) {
             ShizukuStatus.NOT_INSTALLED -> viewModel.showStatusError(R.string.msg_shizuku_not_installed)
             ShizukuStatus.NOT_RUNNING -> viewModel.showStatusError(R.string.msg_shizuku_not_running)
             ShizukuStatus.PERMISSION_REQUIRED -> {
                 val vm = viewModel
-                cancelShizukuPermissionListener = shizukuPeanutsClient.requestPermission { granted ->
+                cancelShizukuPermissionListener = shizukuFileClient.requestPermission { granted ->
                     if (!isDestroyed && !isFinishing) {
                         runOnUiThread {
                             if (granted) {

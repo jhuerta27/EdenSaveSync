@@ -4,7 +4,7 @@ import android.net.Uri
 import androidx.core.net.toUri
 import com.jotasoft.edensavesync.data.storage.AppPreferences
 import com.jotasoft.edensavesync.data.storage.EdenStorageManager
-import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuPeanutsClient
+import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuFileClient
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
@@ -20,7 +20,7 @@ import kotlin.coroutines.cancellation.CancellationException
 @Singleton
 class EdenStorageRepositoryImpl @Inject constructor(
     private val storageManager: EdenStorageManager,
-    private val shizukuPeanutsClient: ShizukuPeanutsClient,
+    private val shizukuFileClient: ShizukuFileClient,
     private val prefs: AppPreferences
 ) : EdenStorageRepository {
 
@@ -68,8 +68,8 @@ class EdenStorageRepositoryImpl @Inject constructor(
                 syncedRecords = prefs.getSyncedRecords()
             ) { source ->
                 val uri = treeUriFor(source) ?: return@scanAllSources "" to emptyList()
-                if (ShizukuPeanutsClient.supportsShizuku(source) && ShizukuPeanutsClient.isShizukuUri(uri)) {
-                    "" to shizukuPeanutsClient.scanLocalSaves(source)
+                if (ShizukuFileClient.supportsShizuku(source) && ShizukuFileClient.isShizukuUri(uri)) {
+                    "" to shizukuFileClient.scanLocalSaves(source)
                 } else {
                     storageManager.scanLocalSaves(uri, source)
                 }
@@ -91,8 +91,8 @@ class EdenStorageRepositoryImpl @Inject constructor(
             for (source in configured) {
                 val uri = treeUriFor(source) ?: continue
                 try {
-                    val save = if (ShizukuPeanutsClient.supportsShizuku(source) && ShizukuPeanutsClient.isShizukuUri(uri)) {
-                        shizukuPeanutsClient.scanSingleSave(titleId, source)
+                    val save = if (ShizukuFileClient.supportsShizuku(source) && ShizukuFileClient.isShizukuUri(uri)) {
+                        shizukuFileClient.scanSingleSave(titleId, source)
                     } else {
                         storageManager.scanSingleTitleSave(uri, titleId, source)
                     }
@@ -130,8 +130,8 @@ class EdenStorageRepositoryImpl @Inject constructor(
         for (source in orderedSources) {
             val uri = treeUriFor(source) ?: continue
             val exported = try {
-                if (ShizukuPeanutsClient.supportsShizuku(source) && ShizukuPeanutsClient.isShizukuUri(uri)) {
-                    shizukuPeanutsClient.exportSaveToZip(titleId, destZipFile, source)
+                if (ShizukuFileClient.supportsShizuku(source) && ShizukuFileClient.isShizukuUri(uri)) {
+                    shizukuFileClient.exportSaveToZip(titleId, destZipFile, source)
                 } else {
                     storageManager.exportTitleSaveToZip(uri, titleId, destZipFile, source)
                 }
@@ -161,8 +161,8 @@ class EdenStorageRepositoryImpl @Inject constructor(
         for (source in scopedTargets) {
             val uri = treeUriFor(source) ?: continue
             val errorMsg = try {
-                val ok = if (ShizukuPeanutsClient.supportsShizuku(source) && ShizukuPeanutsClient.isShizukuUri(uri)) {
-                    shizukuPeanutsClient.importSaveFromZip(titleId, srcZipFile, source) { backupZip ->
+                val ok = if (ShizukuFileClient.supportsShizuku(source) && ShizukuFileClient.isShizukuUri(uri)) {
+                    shizukuFileClient.importSaveFromZip(titleId, srcZipFile, source) { backupZip ->
                         storageManager.saveBackupFromZip(titleId, backupZip, source.console)
                     }
                 } else {

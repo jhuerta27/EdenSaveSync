@@ -1,7 +1,7 @@
 package com.jotasoft.edensavesync
 
-import com.jotasoft.edensavesync.data.storage.shizuku.PeanutsShizukuFileHelper
-import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuPeanutsClient
+import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuFileHelper
+import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuFileClient
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import org.junit.Assert.assertEquals
@@ -16,7 +16,7 @@ import java.io.FileOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-class PeanutsShizukuFileHelperTest {
+class ShizukuFileHelperTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
@@ -31,7 +31,7 @@ class PeanutsShizukuFileHelperTest {
         File(gameDir, "nested").apply { mkdirs() }
         File(gameDir, "nested/slot.dat").writeText("ff-resonance-progress")
 
-        val scanned = PeanutsShizukuFileHelper.scanSaves(sourceSavesDir)
+        val scanned = ShizukuFileHelper.scanSaves(sourceSavesDir)
         assertEquals(1, scanned.size)
         val original = scanned.first()
         assertEquals(titleId, original.titleId)
@@ -40,17 +40,17 @@ class PeanutsShizukuFileHelperTest {
         assertTrue(original.contentHash.length == 16)
 
         // Round-trip JSON serialization used over AIDL
-        val decoded = PeanutsShizukuFileHelper.fromJsonArray(PeanutsShizukuFileHelper.toJsonArray(scanned))
+        val decoded = ShizukuFileHelper.fromJsonArray(ShizukuFileHelper.toJsonArray(scanned))
         assertEquals(scanned, decoded)
 
         // Export to ZIP and import into a second saves directory
         val zipFile = File(tempFolder.root, "export.zip")
-        assertTrue(PeanutsShizukuFileHelper.exportTitleSaveToZip(sourceSavesDir, titleId, zipFile))
+        assertTrue(ShizukuFileHelper.exportTitleSaveToZip(sourceSavesDir, titleId, zipFile))
 
         val targetSavesDir = tempFolder.newFolder("peanuts_dst", "saves")
-        assertTrue(PeanutsShizukuFileHelper.importTitleSaveFromZip(targetSavesDir, titleId, zipFile))
+        assertTrue(ShizukuFileHelper.importTitleSaveFromZip(targetSavesDir, titleId, zipFile))
 
-        val imported = PeanutsShizukuFileHelper.scanSingleSave(targetSavesDir, titleId)
+        val imported = ShizukuFileHelper.scanSingleSave(targetSavesDir, titleId)
         assertNotNull(imported)
         assertEquals(original.contentHash, imported!!.contentHash)
         assertEquals(original.fileCount, imported.fileCount)
@@ -70,7 +70,7 @@ class PeanutsShizukuFileHelperTest {
             zos.closeEntry()
         }
 
-        val ok = PeanutsShizukuFileHelper.importTitleSaveFromZip(savesDir, titleId, maliciousZip)
+        val ok = ShizukuFileHelper.importTitleSaveFromZip(savesDir, titleId, maliciousZip)
         assertFalse(ok)
         assertFalse(File(savesDir, "escaped.txt").exists())
         assertTrue(existingFile.exists())
@@ -86,7 +86,7 @@ class PeanutsShizukuFileHelperTest {
         val corruptZip = File(tempFolder.root, "corrupt.zip").apply {
             writeBytes(ByteArray(64) { 0x42 })
         }
-        assertFalse(PeanutsShizukuFileHelper.importTitleSaveFromZip(savesDir, titleId, corruptZip))
+        assertFalse(ShizukuFileHelper.importTitleSaveFromZip(savesDir, titleId, corruptZip))
         assertTrue(existingFile.exists())
         assertEquals("safe-progress", existingFile.readText())
 
@@ -95,7 +95,7 @@ class PeanutsShizukuFileHelperTest {
             zos.putNextEntry(ZipEntry("empty_folder/"))
             zos.closeEntry()
         }
-        assertFalse(PeanutsShizukuFileHelper.importTitleSaveFromZip(savesDir, titleId, dirOnlyZip))
+        assertFalse(ShizukuFileHelper.importTitleSaveFromZip(savesDir, titleId, dirOnlyZip))
         assertTrue(existingFile.exists())
         assertEquals("safe-progress", existingFile.readText())
     }
@@ -116,7 +116,7 @@ class PeanutsShizukuFileHelperTest {
         // Asegurar timestamps explícitos
         assertTrue(olderFile.lastModified() < newerFile.lastModified())
 
-        val scanned = PeanutsShizukuFileHelper.scanSaves(savesDir)
+        val scanned = ShizukuFileHelper.scanSaves(savesDir)
         assertEquals(1, scanned.size)
         assertEquals(titleId, scanned.first().titleId)
         assertEquals(newerFile.length(), scanned.first().totalSizeBytes)
@@ -126,11 +126,11 @@ class PeanutsShizukuFileHelperTest {
     fun bananaNative_scansAndRoundTripsAsSwitch2_withCorrectPackagePath() {
         assertEquals(
             "/storage/emulated/0/Android/data/dev.bananative.android/files/saves",
-            ShizukuPeanutsClient.savesPathFor(LocalSaveSource.BANANA_NATIVE)
+            ShizukuFileClient.savesPathFor(LocalSaveSource.BANANA_NATIVE)
         )
         assertEquals(
             "shizuku://dev.bananative.android/files/saves",
-            ShizukuPeanutsClient.shizukuUriFor(LocalSaveSource.BANANA_NATIVE)
+            ShizukuFileClient.shizukuUriFor(LocalSaveSource.BANANA_NATIVE)
         )
 
         val bananaSavesDir = tempFolder.newFolder("banana", "saves")
@@ -138,13 +138,13 @@ class PeanutsShizukuFileHelperTest {
         val gameDir = File(bananaSavesDir, switch2TitleId).apply { mkdirs() }
         File(gameDir, "slot0.sav").writeText("switch2-save-data")
 
-        val scanned = PeanutsShizukuFileHelper.scanSaves(bananaSavesDir, LocalSaveSource.BANANA_NATIVE)
+        val scanned = ShizukuFileHelper.scanSaves(bananaSavesDir, LocalSaveSource.BANANA_NATIVE)
         assertEquals(1, scanned.size)
         assertEquals(LocalSaveSource.BANANA_NATIVE, scanned.first().source)
         assertEquals(ConsolePlatform.SWITCH_2, scanned.first().console)
 
-        val json = PeanutsShizukuFileHelper.toJsonArray(scanned)
-        val decoded = PeanutsShizukuFileHelper.fromJsonArray(json, LocalSaveSource.BANANA_NATIVE)
+        val json = ShizukuFileHelper.toJsonArray(scanned)
+        val decoded = ShizukuFileHelper.fromJsonArray(json, LocalSaveSource.BANANA_NATIVE)
         assertEquals(1, decoded.size)
         assertEquals(LocalSaveSource.BANANA_NATIVE, decoded.first().source)
         assertEquals(ConsolePlatform.SWITCH_2, decoded.first().console)
@@ -183,7 +183,7 @@ class PeanutsShizukuFileHelperTest {
         assertTrue(readOnlySlotFile.setWritable(false, false))
         assertTrue(readOnlySlotDir.setWritable(false, false))
         try {
-            val imported = PeanutsShizukuFileHelper.importTitleSaveFromZip(
+            val imported = ShizukuFileHelper.importTitleSaveFromZip(
                 savesDir = savesDir,
                 titleId = switch2TitleId,
                 sourceZipFile = incomingZip
@@ -197,7 +197,7 @@ class PeanutsShizukuFileHelperTest {
             assertEquals("new-progress-slot3", File(updatedDir, "slot_03/progress.sav").readText())
 
             // El escaneo ignora .edensync_trash / .edensync_old_* y solo ve la partida nueva
-            val scanned = PeanutsShizukuFileHelper.scanSaves(savesDir, LocalSaveSource.BANANA_NATIVE)
+            val scanned = ShizukuFileHelper.scanSaves(savesDir, LocalSaveSource.BANANA_NATIVE)
             assertEquals(1, scanned.size)
             assertEquals(switch2TitleId, scanned.first().titleId)
             assertEquals(4, scanned.first().fileCount)

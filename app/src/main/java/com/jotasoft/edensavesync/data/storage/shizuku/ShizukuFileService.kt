@@ -7,10 +7,11 @@ import kotlin.system.exitProcess
 
 /**
  * Servicio ejecutado dentro del proceso privilegiado de Shizuku (`shell`) para leer y escribir
- * `/storage/emulated/0/Android/data/dev.nxnative.android.peanuts/files/saves/`.
+ * carpetas de guardados restringidas dentro de `/storage/emulated/0/Android/data/`
+ * (Peanuts Native, Banana Native y ARMSX2).
  */
 @Keep
-class PeanutsShizukuService : IPeanutsFileService.Stub {
+class ShizukuFileService : IShizukuFileService.Stub {
 
     @Keep
     constructor() : super()
@@ -24,30 +25,30 @@ class PeanutsShizukuService : IPeanutsFileService.Stub {
     }
 
     override fun scanSavesJson(savesDirPath: String): String =
-        PeanutsShizukuFileHelper.toJsonArray(PeanutsShizukuFileHelper.scanSaves(File(savesDirPath)))
+        ShizukuFileHelper.toJsonArray(ShizukuFileHelper.scanSaves(File(savesDirPath)))
 
     override fun scanSingleSaveJson(savesDirPath: String, titleId: String): String? =
-        PeanutsShizukuFileHelper.scanSingleSave(File(savesDirPath), titleId)
-            ?.let(PeanutsShizukuFileHelper::toJsonObject)
+        ShizukuFileHelper.scanSingleSave(File(savesDirPath), titleId)
+            ?.let(ShizukuFileHelper::toJsonObject)
             ?.toString()
 
     override fun exportTitleSaveToZip(savesDirPath: String, titleId: String, targetZipPath: String): Boolean =
-        PeanutsShizukuFileHelper.exportTitleSaveToZip(File(savesDirPath), titleId, File(targetZipPath))
+        ShizukuFileHelper.exportTitleSaveToZip(File(savesDirPath), titleId, File(targetZipPath))
 
     override fun importTitleSaveFromZip(savesDirPath: String, titleId: String, sourceZipPath: String): Boolean =
-        PeanutsShizukuFileHelper.importTitleSaveFromZip(File(savesDirPath), titleId, File(sourceZipPath))
+        ShizukuFileHelper.importTitleSaveFromZip(File(savesDirPath), titleId, File(sourceZipPath))
 
     override fun scanArmsX2SavesJson(armsX2FilesDirPath: String): String =
-        PeanutsShizukuFileHelper.toJsonArray(PeanutsShizukuFileHelper.scanArmsX2Saves(File(armsX2FilesDirPath)))
+        ShizukuFileHelper.toJsonArray(ShizukuFileHelper.scanArmsX2Saves(File(armsX2FilesDirPath)))
 
     override fun scanSingleArmsX2SaveJson(armsX2FilesDirPath: String, titleId: String): String? =
-        PeanutsShizukuFileHelper.scanSingleArmsX2Save(File(armsX2FilesDirPath), titleId)
-            ?.let(PeanutsShizukuFileHelper::toJsonObject)
+        ShizukuFileHelper.scanSingleArmsX2Save(File(armsX2FilesDirPath), titleId)
+            ?.let(ShizukuFileHelper::toJsonObject)
             ?.toString()
 
     override fun exportArmsX2SaveToZip(armsX2FilesDirPath: String, titleId: String, targetZipPath: String): Boolean =
-        PeanutsShizukuFileHelper.exportArmsX2SaveToZip(File(armsX2FilesDirPath), titleId, File(targetZipPath))
+        ShizukuFileHelper.exportArmsX2SaveToZip(File(armsX2FilesDirPath), titleId, File(targetZipPath))
 
     override fun importArmsX2SaveFromZip(armsX2FilesDirPath: String, titleId: String, sourceZipPath: String): Boolean =
-        PeanutsShizukuFileHelper.importArmsX2SaveFromZip(File(armsX2FilesDirPath), titleId, File(sourceZipPath))
+        ShizukuFileHelper.importArmsX2SaveFromZip(File(armsX2FilesDirPath), titleId, File(sourceZipPath))
 }

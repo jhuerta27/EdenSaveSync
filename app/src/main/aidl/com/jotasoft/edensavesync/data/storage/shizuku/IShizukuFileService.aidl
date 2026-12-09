@@ -1,6 +1,6 @@
 package com.jotasoft.edensavesync.data.storage.shizuku;
 
-interface IPeanutsFileService {
+interface IShizukuFileService {
     void destroy() = 16777114;
     String scanSavesJson(String savesDirPath) = 1;
     String scanSingleSaveJson(String savesDirPath, String titleId) = 2;

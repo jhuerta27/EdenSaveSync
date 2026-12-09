@@ -35,7 +35,7 @@ enum class ShizukuStatus {
 }
 
 @Singleton
-class ShizukuPeanutsClient @Inject constructor(
+class ShizukuFileClient @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
 
@@ -76,7 +76,7 @@ class ShizukuPeanutsClient @Inject constructor(
 
     private val bindMutex = Mutex()
     @Volatile
-    private var cachedService: IPeanutsFileService? = null
+    private var cachedService: IShizukuFileService? = null
     @Volatile
     private var cachedConnection: ServiceConnection? = null
     @Volatile
@@ -143,7 +143,7 @@ class ShizukuPeanutsClient @Inject constructor(
                 service.scanSavesJson(savesPath)
             }
         }
-        PeanutsShizukuFileHelper.fromJsonArray(raw, source)
+        ShizukuFileHelper.fromJsonArray(raw, source)
     }
 
     suspend fun scanSingleSave(
@@ -158,7 +158,7 @@ class ShizukuPeanutsClient @Inject constructor(
                 service.scanSingleSaveJson(savesPath, titleId)
             }
         } ?: return@withContext null
-        PeanutsShizukuFileHelper.fromJsonObject(JSONObject(raw), source)
+        ShizukuFileHelper.fromJsonObject(JSONObject(raw), source)
     }
 
     suspend fun exportSaveToZip(
@@ -245,7 +245,7 @@ class ShizukuPeanutsClient @Inject constructor(
         return File(transferDir, fileName)
     }
 
-    private suspend fun <T> withService(block: (IPeanutsFileService) -> T): T =
+    private suspend fun <T> withService(block: (IShizukuFileService) -> T): T =
         try {
             block(getOrBindService())
         } catch (e: RemoteException) {
@@ -268,7 +268,7 @@ class ShizukuPeanutsClient @Inject constructor(
         }
     }
 
-    private suspend fun getOrBindService(): IPeanutsFileService = bindMutex.withLock {
+    private suspend fun getOrBindService(): IShizukuFileService = bindMutex.withLock {
         val existing = cachedService
         if (existing != null && existing.asBinder().isBinderAlive) {
             return@withLock existing
@@ -285,12 +285,12 @@ class ShizukuPeanutsClient @Inject constructor(
         }
 
         val args = Shizuku.UserServiceArgs(
-            ComponentName(context.packageName, PeanutsShizukuService::class.java.name)
+            ComponentName(context.packageName, ShizukuFileService::class.java.name)
         )
             .daemon(false)
-            .processNameSuffix("peanuts_shizuku")
+            .processNameSuffix("shizuku_files")
             .debuggable(false)
-            .version(3)
+            .version(4)
 
         withTimeout(SERVICE_BIND_TIMEOUT_MS) {
             suspendCancellableCoroutine { cont ->
@@ -301,7 +301,7 @@ class ShizukuPeanutsClient @Inject constructor(
                             return
                         }
                         if (binder != null && binder.pingBinder()) {
-                            val iface = IPeanutsFileService.Stub.asInterface(binder)
+                            val iface = IShizukuFileService.Stub.asInterface(binder)
                             cachedService = iface
                             cachedConnection = this
                             cachedArgs = args

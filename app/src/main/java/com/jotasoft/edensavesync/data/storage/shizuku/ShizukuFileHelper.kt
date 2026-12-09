@@ -19,10 +19,11 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * Operaciones sobre archivos en la carpeta de guardados de Peanuts Native (`saves/<TITLE_ID>/`).
- * Se ejecuta dentro de `PeanutsShizukuService` (proceso Shizuku) y también es testeable en JVM local.
+ * Operaciones sobre archivos en carpetas de guardados accesibles mediante Shizuku
+ * (`saves/<TITLE_ID>/` para Peanuts/Banana Native y `memcards/` + `sstates/` para ARMSX2).
+ * Se ejecuta dentro de `ShizukuFileService` (proceso Shizuku) y también es testeable en JVM local.
  */
-internal object PeanutsShizukuFileHelper {
+internal object ShizukuFileHelper {
 
     private val HEX_16_REGEX = Regex("^[0-9A-Fa-f]{16}$")
     private const val IO_BUFFER_SIZE = 32 * 1024
