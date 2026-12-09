@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.jotasoft.edensavesync.R
-import com.jotasoft.edensavesync.data.catalog.SwitchTitleCatalog
+import com.jotasoft.edensavesync.data.catalog.GameTitleCatalog
 import com.jotasoft.edensavesync.data.storage.ArmsX2SaveLayout
 import com.jotasoft.edensavesync.data.storage.EdenStorageManager
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
@@ -115,7 +115,7 @@ fun EmulatorLogo(
 
 @Composable
 fun resolveLocalizedDisplayTitle(item: GameSyncItem): String {
-    val catalogTitle = SwitchTitleCatalog.resolveTitle(item.titleId, item.console)
+    val catalogTitle = GameTitleCatalog.resolveTitle(item.titleId, item.console)
     return when {
         item.displayName.startsWith("Switch 2 Game (") ||
             item.displayName.startsWith("Juego de Switch 2 (") ->

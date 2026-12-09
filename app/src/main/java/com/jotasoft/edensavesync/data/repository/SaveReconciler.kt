@@ -1,6 +1,6 @@
 package com.jotasoft.edensavesync.data.repository
 
-import com.jotasoft.edensavesync.data.catalog.SwitchTitleCatalog
+import com.jotasoft.edensavesync.data.catalog.GameTitleCatalog
 import com.jotasoft.edensavesync.data.storage.AppPreferences
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
@@ -92,11 +92,11 @@ internal object SaveReconciler {
             val syncedRecord = syncedRecords[recordKey]
 
             val displayName = customNames[recordKey]?.takeIf { it.isNotBlank() }
-                ?: SwitchTitleCatalog.resolveTitle(titleId, console)
+                ?: GameTitleCatalog.resolveTitle(titleId, console)
                 ?: remote?.gameName?.takeIf {
                     it.isNotBlank() && !isFallbackGameName(it)
                 }
-                ?: SwitchTitleCatalog.resolveName(titleId, customNames, console)
+                ?: GameTitleCatalog.resolveName(titleId, customNames, console)
 
             val recommendation = evaluateRecommendation(local, remote, syncedRecord)
 

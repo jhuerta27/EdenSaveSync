@@ -15,7 +15,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
-object SwitchTitleCatalog {
+object GameTitleCatalog {
 
     const val CATALOG_BASE_URL =
         "https://raw.githubusercontent.com/jhuerta27/EdenSaveSync/main/app/src/main/assets/catalogs"

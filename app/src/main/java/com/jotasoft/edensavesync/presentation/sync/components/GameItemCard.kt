@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jotasoft.edensavesync.R
-import com.jotasoft.edensavesync.data.catalog.SwitchTitleCatalog
+import com.jotasoft.edensavesync.data.catalog.GameTitleCatalog
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
 import com.jotasoft.edensavesync.domain.model.SyncRecommendation
@@ -187,7 +187,7 @@ fun GameItemCard(
 
             if (item.console == ConsolePlatform.PS2 && item.containedTitleIds.isNotEmpty()) {
                 val resolvedTitles = item.containedTitleIds
-                    .map { serial -> SwitchTitleCatalog.resolveTitle(serial, ConsolePlatform.PS2) ?: serial }
+                    .map { serial -> GameTitleCatalog.resolveTitle(serial, ConsolePlatform.PS2) ?: serial }
                     .distinct()
                 val shownTitles = resolvedTitles.take(3).joinToString(" · ")
                 val remaining = (resolvedTitles.size - 3).coerceAtLeast(0)
