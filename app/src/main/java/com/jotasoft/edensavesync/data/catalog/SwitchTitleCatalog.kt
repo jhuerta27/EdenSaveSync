@@ -2,6 +2,7 @@ package com.jotasoft.edensavesync.data.catalog
 
 import android.content.Context
 import com.jotasoft.edensavesync.data.storage.AppPreferences
+import com.jotasoft.edensavesync.data.storage.ArmsX2SaveLayout
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -149,7 +150,21 @@ object SwitchTitleCatalog {
     fun resolveTitle(
         titleId: String,
         console: ConsolePlatform = ConsolePlatform.SWITCH
-    ): String? = titlesByConsole[console]?.get(titleId.uppercase())
+    ): String? {
+        val normalized = titleId.uppercase()
+        val catalog = titlesByConsole[console] ?: return null
+        catalog[normalized]?.let { return it }
+        if (console == ConsolePlatform.PS2) {
+            val innerKey = ArmsX2SaveLayout.extractInnerKey(normalized)
+            val baseTitle = catalog[innerKey] ?: return null
+            return when (ArmsX2SaveLayout.categoryOf(normalized)) {
+                ArmsX2SaveLayout.SaveCategory.MEMCARD -> "$baseTitle (Memory Card)"
+                ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> "$baseTitle (Save States)"
+                null -> baseTitle
+            }
+        }
+        return null
+    }
 
     fun resolveName(
         titleId: String,
@@ -159,10 +174,18 @@ object SwitchTitleCatalog {
         val normalized = titleId.uppercase()
         val key = AppPreferences.recordKey(console, normalized)
         return customNames[key]?.takeIf { it.isNotBlank() }
-            ?: titlesByConsole[console]?.get(normalized)
+            ?: resolveTitle(normalized, console)
             ?: when (console) {
                 ConsolePlatform.SWITCH -> "Switch Game ($normalized)"
                 ConsolePlatform.SWITCH_2 -> "Switch 2 Game ($normalized)"
+                ConsolePlatform.PS2 -> {
+                    val innerKey = ArmsX2SaveLayout.extractInnerKey(normalized)
+                    when (ArmsX2SaveLayout.categoryOf(normalized)) {
+                        ArmsX2SaveLayout.SaveCategory.MEMCARD -> "PS2 Memory Card ($innerKey)"
+                        ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> "PS2 Save States ($innerKey)"
+                        null -> "PS2 Save ($normalized)"
+                    }
+                }
             }
     }
 }

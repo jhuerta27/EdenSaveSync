@@ -3,7 +3,8 @@ package com.jotasoft.edensavesync.domain.model
 enum class LocalSaveSource(val console: ConsolePlatform) {
     EDEN(ConsolePlatform.SWITCH),
     PEANUTS_NATIVE(ConsolePlatform.SWITCH),
-    BANANA_NATIVE(ConsolePlatform.SWITCH_2);
+    BANANA_NATIVE(ConsolePlatform.SWITCH_2),
+    ARMSX2(ConsolePlatform.PS2);
 
     companion object {
         fun forConsole(console: ConsolePlatform): List<LocalSaveSource> =

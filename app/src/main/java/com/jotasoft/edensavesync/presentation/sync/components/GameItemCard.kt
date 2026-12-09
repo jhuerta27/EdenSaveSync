@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jotasoft.edensavesync.R
+import com.jotasoft.edensavesync.data.storage.ArmsX2SaveLayout
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
 import com.jotasoft.edensavesync.domain.model.SyncRecommendation
@@ -90,6 +91,28 @@ fun GameItemCard(
                     R.string.switch_game_fallback
                 },
                 item.titleId
+            )
+        item.displayName.startsWith("PS2 Memory Card (") ->
+            stringResource(
+                R.string.ps2_memcard_fallback,
+                ArmsX2SaveLayout.extractInnerKey(item.titleId)
+            )
+        item.displayName.startsWith("PS2 Save States (") ->
+            stringResource(
+                R.string.ps2_sstate_fallback,
+                ArmsX2SaveLayout.extractInnerKey(item.titleId)
+            )
+        item.displayName.startsWith("PS2 Save (") ->
+            stringResource(R.string.ps2_game_fallback, item.titleId)
+        item.console == ConsolePlatform.PS2 && item.displayName.endsWith(" (Memory Card)") ->
+            stringResource(
+                R.string.ps2_memcard_named,
+                item.displayName.removeSuffix(" (Memory Card)")
+            )
+        item.console == ConsolePlatform.PS2 && item.displayName.endsWith(" (Save States)") ->
+            stringResource(
+                R.string.ps2_sstates_named,
+                item.displayName.removeSuffix(" (Save States)")
             )
         else -> item.displayName
     }

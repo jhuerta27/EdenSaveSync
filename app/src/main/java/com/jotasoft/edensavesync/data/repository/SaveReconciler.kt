@@ -14,7 +14,10 @@ internal object SaveReconciler {
     fun isFallbackGameName(name: String): Boolean =
         name.startsWith("Juego de Switch") ||
             name.startsWith("Switch Game") ||
-            name.startsWith("Switch 2 Game")
+            name.startsWith("Switch 2 Game") ||
+            name.startsWith("PS2 Memory Card (") ||
+            name.startsWith("PS2 Save States (") ||
+            name.startsWith("PS2 Save (")
 
     fun selectLatestLocalSave(
         candidates: List<LocalSaveGame>,

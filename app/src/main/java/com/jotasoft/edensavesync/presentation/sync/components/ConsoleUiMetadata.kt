@@ -26,6 +26,7 @@ import com.jotasoft.edensavesync.data.storage.EdenStorageManager
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import com.jotasoft.edensavesync.ui.theme.AccentCyan
+import com.jotasoft.edensavesync.ui.theme.ConsolePs2Accent
 import com.jotasoft.edensavesync.ui.theme.ConsoleSwitch2Accent
 import com.jotasoft.edensavesync.ui.theme.ConsoleSwitchAccent
 
@@ -33,17 +34,20 @@ import com.jotasoft.edensavesync.ui.theme.ConsoleSwitchAccent
 fun ConsolePlatform.labelRes(): Int = when (this) {
     ConsolePlatform.SWITCH -> R.string.console_name_switch
     ConsolePlatform.SWITCH_2 -> R.string.console_name_switch_2
+    ConsolePlatform.PS2 -> R.string.console_name_ps2
 }
 
 @DrawableRes
 fun ConsolePlatform.iconRes(): Int = when (this) {
     ConsolePlatform.SWITCH -> R.drawable.ic_console_switch
     ConsolePlatform.SWITCH_2 -> R.drawable.ic_console_switch2
+    ConsolePlatform.PS2 -> R.drawable.ic_console_ps2
 }
 
 fun ConsolePlatform.accentColor(): Color = when (this) {
     ConsolePlatform.SWITCH -> ConsoleSwitchAccent
     ConsolePlatform.SWITCH_2 -> ConsoleSwitch2Accent
+    ConsolePlatform.PS2 -> ConsolePs2Accent
 }
 
 @StringRes
@@ -51,12 +55,14 @@ fun LocalSaveSource.labelRes(): Int = when (this) {
     LocalSaveSource.EDEN -> R.string.source_label_eden
     LocalSaveSource.PEANUTS_NATIVE -> R.string.source_label_peanuts
     LocalSaveSource.BANANA_NATIVE -> R.string.source_label_banana
+    LocalSaveSource.ARMSX2 -> R.string.source_label_armsx2
 }
 
 fun LocalSaveSource.candidatePackages(): List<String> = when (this) {
     LocalSaveSource.EDEN -> EdenStorageManager.EDEN_PACKAGES
     LocalSaveSource.PEANUTS_NATIVE -> listOf(EdenStorageManager.PEANUTS_PACKAGE)
     LocalSaveSource.BANANA_NATIVE -> listOf(EdenStorageManager.BANANA_PACKAGE)
+    LocalSaveSource.ARMSX2 -> listOf(EdenStorageManager.ARMSX2_PACKAGE)
 }
 
 /**

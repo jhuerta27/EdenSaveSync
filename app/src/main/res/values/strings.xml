@@ -46,6 +46,7 @@
     <!-- Consoles & Sources -->
     <string name="console_name_switch">Switch</string>
     <string name="console_name_switch_2">Switch 2</string>
+    <string name="console_name_ps2">PS2</string>
     <string name="filter_console_all">All (%1$d)</string>
     <string name="filter_console_item">%1$s (%2$d)</string>
 
@@ -75,7 +76,7 @@
     <string name="hero_title_changes_ready">Changes ready to sync</string>
     <string name="hero_title_up_to_date">All saves up to date</string>
     <string name="hero_title_ready_scan">Ready to scan your saves</string>
-    <string name="hero_subtitle_not_ready">Link at least one local folder (Switch or Switch 2) and your Google Drive account.</string>
+    <string name="hero_subtitle_not_ready">Link at least one local folder (Switch, Switch 2 or PS2) and your Google Drive account.</string>
     <string name="hero_subtitle_changes">%1$d to upload to cloud • %2$d to download to this device</string>
     <string name="hero_subtitle_up_to_date">Your devices have the latest save for every game.</string>
     <string name="hero_button_sync_changes">Sync now (%1$d ⬆️ / %2$d ⬇️)</string>
@@ -87,7 +88,7 @@
     <string name="empty_saves_title_has_folder">No saved games found yet</string>
     <string name="empty_saves_title_no_folder">Link at least one saves folder</string>
     <string name="empty_saves_desc_has_folder">Make sure you selected the right emulator folder, or connect Google Drive to download your saves from another device.</string>
-    <string name="empty_saves_desc_no_folder">Link your local folders for Switch (Eden, Peanuts Native) or Switch 2 (Banana Native) to start syncing across your Android devices.</string>
+    <string name="empty_saves_desc_no_folder">Link your local folders for Switch (Eden, Peanuts Native), Switch 2 (Banana Native) or PS2 (ARMSX2) to start syncing across your Android devices.</string>
     <string name="empty_saves_button_manage">Configure local folders</string>
     <string name="empty_saves_button">Link Eden</string>
     <string name="empty_saves_button_peanuts">Link Peanuts Native</string>
@@ -108,6 +109,7 @@
     <string name="source_label_eden">Eden</string>
     <string name="source_label_peanuts">Peanuts Native</string>
     <string name="source_label_banana">Banana Native</string>
+    <string name="source_label_armsx2">ARMSX2</string>
     <string name="game_card_action_upload">Upload</string>
     <string name="game_card_action_download">Download</string>
     <string name="game_card_action_restore_backup">Restore backup (%1$d)</string>
@@ -139,6 +141,15 @@
     <string name="dialog_banana_folder_option_b_title">Option B — Direct SAF picker (Handhelds or custom folder):</string>
     <string name="dialog_banana_folder_option_b_desc">Only if your device allows direct access to Android/data or you use a custom folder.</string>
     <string name="dialog_banana_folder_option_b_button">Open saves or custom folder</string>
+
+    <string name="dialog_armsx2_folder_title">Link ARMSX2 (PS2)</string>
+    <string name="dialog_armsx2_folder_intro">ARMSX2 stores PlayStation 2 memory cards (memcards/) and quick save states (sstates/) in:\nAndroid/data/come.nanodata.armsx2/files\n\nBoth memory cards and save states are detected and synced automatically to EdenSaveSync/PS2/.\n\n⚠️ Shizuku is required to access Android/data on Android 11+ phones (such as Samsung Galaxy), unless you configured a custom ARMSX2 data folder.</string>
+    <string name="dialog_armsx2_folder_option_a_title">Option A — Shizuku Access (Recommended for Android/data):</string>
+    <string name="dialog_armsx2_folder_option_a_steps">1. Open the Shizuku app and start it using Wireless Debugging.\n2. Tap the button below and grant Shizuku permission.\n3. The app will automatically access both memcards/ and sstates/ inside ARMSX2.</string>
+    <string name="dialog_armsx2_folder_option_a_button">Connect with Shizuku</string>
+    <string name="dialog_armsx2_folder_option_b_title">Option B — Direct SAF picker (Handhelds or custom ARMSX2 folder):</string>
+    <string name="dialog_armsx2_folder_option_b_desc">Select your ARMSX2 data folder (the parent containing memcards and sstates) or Android/data/come.nanodata.armsx2/files.</string>
+    <string name="dialog_armsx2_folder_option_b_button">Open ARMSX2 files or custom folder</string>
     <string name="dialog_folder_unlink_button">Unlink this folder</string>
 
     <!-- Drive Config Dialog -->
@@ -155,6 +166,11 @@
     <string name="time_unknown">Unknown</string>
     <string name="switch_game_fallback">Switch Game (%1$s)</string>
     <string name="switch2_game_fallback">Switch 2 Game (%1$s)</string>
+    <string name="ps2_game_fallback">PS2 Save (%1$s)</string>
+    <string name="ps2_memcard_fallback">Memory Card (%1$s)</string>
+    <string name="ps2_sstate_fallback">Save States (%1$s)</string>
+    <string name="ps2_memcard_named">%1$s (Memory Card)</string>
+    <string name="ps2_sstates_named">%1$s (Save States)</string>
     <string name="bytes_b">%1$d B</string>
     <string name="bytes_kb">%1$.1f KB</string>
     <string name="bytes_mb">%1$.2f MB</string>
@@ -163,9 +179,11 @@
     <string name="msg_folder_linked">Eden folder linked successfully.</string>
     <string name="msg_peanuts_folder_linked">Peanuts Native folder linked successfully.</string>
     <string name="msg_banana_folder_linked">Banana Native folder linked successfully.</string>
+    <string name="msg_armsx2_folder_linked">ARMSX2 folder linked successfully.</string>
     <string name="msg_folder_unlinked">Eden folder unlinked.</string>
     <string name="msg_peanuts_folder_unlinked">Peanuts Native folder unlinked.</string>
     <string name="msg_banana_folder_unlinked">Banana Native folder unlinked.</string>
+    <string name="msg_armsx2_folder_unlinked">ARMSX2 folder unlinked.</string>
     <string name="msg_shizuku_not_installed">Shizuku is required to access this folder on this device. Please install and start Shizuku first.</string>
     <string name="msg_shizuku_not_running">Shizuku is not running. Open the Shizuku app, start it (Wireless Debugging), and try again.</string>
     <string name="msg_shizuku_permission_denied">Shizuku permission was denied. Authorization is required to access saved games.</string>

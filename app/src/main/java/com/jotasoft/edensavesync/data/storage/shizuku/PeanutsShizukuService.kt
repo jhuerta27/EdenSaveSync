@@ -36,4 +36,18 @@ class PeanutsShizukuService : IPeanutsFileService.Stub {
 
     override fun importTitleSaveFromZip(savesDirPath: String, titleId: String, sourceZipPath: String): Boolean =
         PeanutsShizukuFileHelper.importTitleSaveFromZip(File(savesDirPath), titleId, File(sourceZipPath))
+
+    override fun scanArmsX2SavesJson(armsX2FilesDirPath: String): String =
+        PeanutsShizukuFileHelper.toJsonArray(PeanutsShizukuFileHelper.scanArmsX2Saves(File(armsX2FilesDirPath)))
+
+    override fun scanSingleArmsX2SaveJson(armsX2FilesDirPath: String, titleId: String): String? =
+        PeanutsShizukuFileHelper.scanSingleArmsX2Save(File(armsX2FilesDirPath), titleId)
+            ?.let(PeanutsShizukuFileHelper::toJsonObject)
+            ?.toString()
+
+    override fun exportArmsX2SaveToZip(armsX2FilesDirPath: String, titleId: String, targetZipPath: String): Boolean =
+        PeanutsShizukuFileHelper.exportArmsX2SaveToZip(File(armsX2FilesDirPath), titleId, File(targetZipPath))
+
+    override fun importArmsX2SaveFromZip(armsX2FilesDirPath: String, titleId: String, sourceZipPath: String): Boolean =
+        PeanutsShizukuFileHelper.importArmsX2SaveFromZip(File(armsX2FilesDirPath), titleId, File(sourceZipPath))
 }

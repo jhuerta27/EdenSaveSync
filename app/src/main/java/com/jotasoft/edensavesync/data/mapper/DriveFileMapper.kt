@@ -1,6 +1,7 @@
 package com.jotasoft.edensavesync.data.mapper
 
 import com.jotasoft.edensavesync.data.cloud.model.DriveFileMetadata
+import com.jotasoft.edensavesync.data.storage.ArmsX2SaveLayout
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.RemoteSaveGame
 import org.json.JSONObject
@@ -42,7 +43,12 @@ object DriveFileMapper {
         val props = metadata.appProperties.ifEmpty { metadata.properties }
         val rawTitleId = props["titleId"]?.takeIf { it.isNotBlank() }
             ?: metadata.name.substringBeforeLast('.')
-        val titleId = rawTitleId.uppercase().takeIf { it.length == 16 } ?: return null
+        val normalizedTitleId = rawTitleId.trim().uppercase()
+        val titleId = when (console) {
+            ConsolePlatform.SWITCH,
+            ConsolePlatform.SWITCH_2 -> normalizedTitleId.takeIf { it.length == 16 }
+            ConsolePlatform.PS2 -> normalizedTitleId.takeIf(ArmsX2SaveLayout::isValidPs2DriveTitleId)
+        } ?: return null
 
         val driveModTimeMs = metadata.modifiedTime?.let {
             runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()

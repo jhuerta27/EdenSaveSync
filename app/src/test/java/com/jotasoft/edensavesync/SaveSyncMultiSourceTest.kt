@@ -340,7 +340,8 @@ class SaveSyncMultiSourceTest {
             when (source) {
                 LocalSaveSource.EDEN -> "00000001000000000000000000000000" to listOf(edenSave)
                 LocalSaveSource.PEANUTS_NATIVE -> throw IllegalStateException("Shizuku is not running")
-                LocalSaveSource.BANANA_NATIVE -> "" to emptyList()
+                LocalSaveSource.BANANA_NATIVE,
+                LocalSaveSource.ARMSX2 -> "" to emptyList()
             }
         }
 
@@ -525,6 +526,7 @@ class SaveSyncMultiSourceTest {
                 LocalSaveSource.EDEN -> "prof" to listOf(edenSave)
                 LocalSaveSource.PEANUTS_NATIVE -> "" to emptyList()
                 LocalSaveSource.BANANA_NATIVE -> "" to listOf(bananaSave)
+                LocalSaveSource.ARMSX2 -> "" to emptyList()
             }
         }
 
@@ -579,5 +581,84 @@ class SaveSyncMultiSourceTest {
         assertEquals(0, downloadAttempts)
         assertEquals(0, summary.downloadedCount)
         assertTrue(summary.errors.isEmpty())
+    }
+
+    @Test
+    fun uploadAndDownloadPs2FromArmsX2_areIsolatedFromSwitchAndSwitch2Sources() = runBlocking {
+        val storage = FakeStorageRepo(
+            setOf(
+                LocalSaveSource.EDEN,
+                LocalSaveSource.PEANUTS_NATIVE,
+                LocalSaveSource.BANANA_NATIVE,
+                LocalSaveSource.ARMSX2
+            )
+        )
+        val cloud = FakeCloudRepo()
+        val ps2UploadItem = GameSyncItem(
+            titleId = "MEMCARD_MCD001",
+            displayName = "PS2 Memory Card (MCD001)",
+            localSave = LocalSaveGame(
+                titleId = "MEMCARD_MCD001",
+                userProfileId = "",
+                lastModifiedMs = 1_700_030_000_000L,
+                totalSizeBytes = 8_388_608L,
+                fileCount = 1,
+                contentHash = "hash_ps2_mcd1",
+                source = LocalSaveSource.ARMSX2,
+                isMirroredAcrossAllConfiguredSources = true
+            ),
+            remoteSave = null,
+            recommendation = SyncRecommendation.UPLOAD_TO_CLOUD,
+            localBackupsCount = 0,
+            console = ConsolePlatform.PS2
+        )
+
+        val uploadResult = SaveSyncOperations.uploadSingleGame(
+            item = ps2UploadItem,
+            cacheDir = tempFolder.root,
+            storageRepo = storage,
+            cloudRepo = cloud,
+            deviceName = "Z Fold 8",
+            onRecordSynced = { _, _, _, _ -> }
+        )
+
+        assertTrue(uploadResult.isSuccess)
+        assertEquals(listOf(LocalSaveSource.ARMSX2), storage.exportedFrom)
+        assertEquals(listOf(LocalSaveSource.ARMSX2), cloud.uploadedSources)
+        assertTrue(storage.importedTo.isEmpty())
+
+        val ps2DownloadItem = GameSyncItem(
+            titleId = "SSTATE_SCUS-97399",
+            displayName = "God of War (Save States)",
+            localSave = null,
+            remoteSave = RemoteSaveGame(
+                titleId = "SSTATE_SCUS-97399",
+                gameName = "God of War (Save States)",
+                driveFileId = "drive_ps2_gow_1",
+                lastModifiedMs = 1_700_040_000_000L,
+                totalSizeBytes = 20_000_000L,
+                fileCount = 2,
+                contentHash = "hash_ps2_gow",
+                sourceDeviceName = "AYN Odin 2",
+                uploadedAtMs = 1_700_040_000_000L,
+                console = ConsolePlatform.PS2
+            ),
+            recommendation = SyncRecommendation.DOWNLOAD_FROM_CLOUD,
+            localBackupsCount = 0,
+            console = ConsolePlatform.PS2
+        )
+
+        val downloadResult = SaveSyncOperations.downloadSingleGame(
+            item = ps2DownloadItem,
+            cacheDir = tempFolder.root,
+            storageRepo = storage,
+            cloudRepo = cloud,
+            getCustomGameNames = { emptyMap() },
+            setCustomGameName = { _, _ -> },
+            onRecordSynced = { _, _, _, _ -> }
+        )
+
+        assertTrue(downloadResult.isSuccess)
+        assertEquals(listOf(setOf(LocalSaveSource.ARMSX2)), storage.importedTo)
     }
 }

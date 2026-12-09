@@ -46,17 +46,27 @@ class SwitchTitleCatalogTest {
         )
         assertEquals("Mario Kart World", switch2Parsed?.get("0400C3F00006E000"))
         assertEquals("Donkey Kong Bananza", switch2Parsed?.get("040074A01BF12000"))
+
+        val ps2Parsed = SwitchTitleCatalog.parseCatalogJson(
+            resolveCatalogAssetFile(ConsolePlatform.PS2).readText()
+        )
+        assertEquals("God of War", ps2Parsed?.get("SCUS-97399"))
+        assertEquals("Final Fantasy X", ps2Parsed?.get("SLUS-20312"))
     }
 
     @Test
     fun catalogPathsAndUrls_followPerConsoleConvention() {
         assertEquals("catalogs/switch.json", SwitchTitleCatalog.catalogAssetPath(ConsolePlatform.SWITCH))
         assertEquals("catalogs/switch_2.json", SwitchTitleCatalog.catalogAssetPath(ConsolePlatform.SWITCH_2))
+        assertEquals("catalogs/ps2.json", SwitchTitleCatalog.catalogAssetPath(ConsolePlatform.PS2))
         assertTrue(
             SwitchTitleCatalog.catalogRemoteUrl(ConsolePlatform.SWITCH).endsWith("/assets/catalogs/switch.json")
         )
         assertTrue(
             SwitchTitleCatalog.catalogRemoteUrl(ConsolePlatform.SWITCH_2).endsWith("/assets/catalogs/switch_2.json")
+        )
+        assertTrue(
+            SwitchTitleCatalog.catalogRemoteUrl(ConsolePlatform.PS2).endsWith("/assets/catalogs/ps2.json")
         )
     }
 
@@ -155,5 +165,39 @@ class SwitchTitleCatalogTest {
             mapOf("0100999988887777" to "User Custom Override")
         )
         assertEquals("User Custom Override", customOverride)
+    }
+
+    @Test
+    fun resolveName_ps2ResolvesCatalogSaveStatesMemcardsAndFallbacks() {
+        SwitchTitleCatalog.init(
+            context = null,
+            cachedJson = """{"SCUS-97399": "God of War", "SLUS-20312": "Final Fantasy X"}""",
+            console = ConsolePlatform.PS2
+        )
+
+        assertEquals(
+            "God of War (Save States)",
+            SwitchTitleCatalog.resolveName("SSTATE_SCUS-97399", emptyMap(), ConsolePlatform.PS2)
+        )
+        assertEquals(
+            "Final Fantasy X (Memory Card)",
+            SwitchTitleCatalog.resolveName("MEMCARD_SLUS-20312", emptyMap(), ConsolePlatform.PS2)
+        )
+        assertEquals(
+            "PS2 Memory Card (MCD001)",
+            SwitchTitleCatalog.resolveName("MEMCARD_MCD001", emptyMap(), ConsolePlatform.PS2)
+        )
+        assertEquals(
+            "PS2 Save States (SLUS-99999)",
+            SwitchTitleCatalog.resolveName("SSTATE_SLUS-99999", emptyMap(), ConsolePlatform.PS2)
+        )
+        assertEquals(
+            "Mi Tarjeta Principal",
+            SwitchTitleCatalog.resolveName(
+                "MEMCARD_MCD001",
+                mapOf("ps2:MEMCARD_MCD001" to "Mi Tarjeta Principal"),
+                ConsolePlatform.PS2
+            )
+        )
     }
 }

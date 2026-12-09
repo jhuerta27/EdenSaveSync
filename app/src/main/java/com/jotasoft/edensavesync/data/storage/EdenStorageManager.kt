@@ -36,6 +36,7 @@ class EdenStorageManager @Inject constructor(
         )
         const val PEANUTS_PACKAGE = "dev.nxnative.android.peanuts"
         const val BANANA_PACKAGE = "dev.bananative.android"
+        const val ARMSX2_PACKAGE = "come.nanodata.armsx2"
         private val HEX_16_REGEX = Regex("^[0-9A-Fa-f]{16}$")
         private val HEX_32_REGEX = Regex("^[0-9A-Fa-f]{32}$")
         private const val ZERO_USER_DIR = "0000000000000000"
@@ -64,6 +65,13 @@ class EdenStorageManager @Inject constructor(
     fun createOpenBananaFolderIntent(): Intent =
         createOpenFlatSavesFolderIntent(BANANA_PACKAGE)
 
+    fun createOpenArmsX2FolderIntent(): Intent {
+        val encodedPath = Uri.encode("Android/data/$ARMSX2_PACKAGE/files")
+        val initialUri =
+            "content://com.android.externalstorage.documents/tree/primary%3A$encodedPath/document/primary%3A$encodedPath".toUri()
+        return createOpenTreeIntent(initialUri)
+    }
+
     private fun createOpenFlatSavesFolderIntent(packageName: String): Intent {
         val encodedPath = Uri.encode("Android/data/$packageName/files/saves")
         val initialUri =
@@ -87,6 +95,7 @@ class EdenStorageManager @Inject constructor(
             LocalSaveSource.EDEN -> resolveProfileContainers(rootDoc)
             LocalSaveSource.PEANUTS_NATIVE,
             LocalSaveSource.BANANA_NATIVE -> listOf(resolveFlatSavesDir(rootDoc))
+            LocalSaveSource.ARMSX2 -> listOf(rootDoc)
         }
 
     private fun resolveFlatSavesDir(rootDoc: DocumentFile): DocumentFile {
@@ -163,6 +172,9 @@ class EdenStorageManager @Inject constructor(
         source: LocalSaveSource = LocalSaveSource.EDEN
     ): Pair<String, List<LocalSaveGame>> {
         val rootDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return "" to emptyList()
+        if (source == LocalSaveSource.ARMSX2) {
+            return "" to scanArmsX2Saves(rootDoc)
+        }
         val containers = resolveTitleContainers(rootDoc, source)
         val savesByTitle = mutableMapOf<String, LocalSaveGame>()
         var primaryProfileId = if (source == LocalSaveSource.EDEN) {
@@ -209,6 +221,9 @@ class EdenStorageManager @Inject constructor(
         source: LocalSaveSource = LocalSaveSource.EDEN
     ): LocalSaveGame? {
         val rootDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return null
+        if (source == LocalSaveSource.ARMSX2) {
+            return scanSingleArmsX2Save(rootDoc, titleId)
+        }
         val normalizedTitleId = titleId.uppercase()
         var latest: LocalSaveGame? = null
 
@@ -240,6 +255,9 @@ class EdenStorageManager @Inject constructor(
         source: LocalSaveSource = LocalSaveSource.EDEN
     ): Boolean {
         val rootDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return false
+        if (source == LocalSaveSource.ARMSX2) {
+            return exportArmsX2SaveToZip(rootDoc, titleId, targetZipFile)
+        }
         val candidates = resolveTitleContainers(rootDoc, source).mapNotNull { findTitleDirectory(it, titleId) }
         val titleDir = when {
             candidates.isEmpty() -> return false
@@ -271,6 +289,9 @@ class EdenStorageManager @Inject constructor(
 
         val normalizedTitleId = titleId.uppercase()
         val rootDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return false
+        if (source == LocalSaveSource.ARMSX2) {
+            return importArmsX2SaveFromZip(treeUri, rootDoc, normalizedTitleId, sourceZipFile)
+        }
 
         createLocalBackupIfPresent(treeUri, normalizedTitleId, source)
 
@@ -278,6 +299,7 @@ class EdenStorageManager @Inject constructor(
             LocalSaveSource.EDEN -> resolveOrCreateActiveProfileDir(rootDoc)
             LocalSaveSource.PEANUTS_NATIVE,
             LocalSaveSource.BANANA_NATIVE -> resolveFlatSavesDir(rootDoc)
+            LocalSaveSource.ARMSX2 -> null
         } ?: return false
 
         targetContainerDir.listFiles().forEach { child ->
@@ -500,7 +522,390 @@ class EdenStorageManager @Inject constructor(
         val contentHash: String
     )
 
-    private fun computeDirectoryStats(dir: DocumentFile): DirStats {
+    private fun resolveArmsX2Subdir(
+        rootDoc: DocumentFile,
+        category: ArmsX2SaveLayout.SaveCategory,
+        createIfMissing: Boolean
+    ): DocumentFile? {
+        val targetName = when (category) {
+            ArmsX2SaveLayout.SaveCategory.MEMCARD -> ArmsX2SaveLayout.MEMCARDS_DIR
+            ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> ArmsX2SaveLayout.SSTATES_DIR
+        }
+        val otherName = when (category) {
+            ArmsX2SaveLayout.SaveCategory.MEMCARD -> ArmsX2SaveLayout.SSTATES_DIR
+            ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> ArmsX2SaveLayout.MEMCARDS_DIR
+        }
+
+        val rootName = rootDoc.name.orEmpty()
+        if (rootName.equals(targetName, ignoreCase = true)) {
+            return rootDoc
+        }
+        if (rootName.equals(otherName, ignoreCase = true)) {
+            return null
+        }
+
+        val filesBase = if (!rootName.equals("files", ignoreCase = true)) {
+            val filesChild = rootDoc.findFileIgnoreCase("files")
+            if (filesChild != null && filesChild.isDirectory) filesChild else rootDoc
+        } else {
+            rootDoc
+        }
+
+        val existing = filesBase.findFileIgnoreCase(targetName)
+        if (existing != null && existing.isDirectory) return existing
+        if (!createIfMissing) return null
+        return filesBase.createDirectory(targetName)
+    }
+
+    private fun scanArmsX2Saves(rootDoc: DocumentFile): List<LocalSaveGame> {
+        val savesByTitle = mutableMapOf<String, LocalSaveGame>()
+
+        val memcardsDir = resolveArmsX2Subdir(rootDoc, ArmsX2SaveLayout.SaveCategory.MEMCARD, createIfMissing = false)
+        if (memcardsDir != null && memcardsDir.isDirectory) {
+            for (child in memcardsDir.listFiles()) {
+                val childName = child.name ?: continue
+                val titleId = ArmsX2SaveLayout.memcardTitleIdForEntry(childName, child.isDirectory) ?: continue
+                val stats = computeArmsX2MemcardStats(child)
+                if (stats.fileCount == 0) continue
+                val candidate = LocalSaveGame(
+                    titleId = titleId,
+                    userProfileId = "",
+                    lastModifiedMs = stats.lastModifiedMs,
+                    totalSizeBytes = stats.totalSizeBytes,
+                    fileCount = stats.fileCount,
+                    contentHash = stats.contentHash,
+                    source = LocalSaveSource.ARMSX2
+                )
+                val existing = savesByTitle[titleId]
+                if (existing == null || candidate.lastModifiedMs > existing.lastModifiedMs) {
+                    savesByTitle[titleId] = candidate
+                }
+            }
+        }
+
+        val sstatesDir = resolveArmsX2Subdir(rootDoc, ArmsX2SaveLayout.SaveCategory.SAVE_STATE, createIfMissing = false)
+        if (sstatesDir != null && sstatesDir.isDirectory) {
+            val grouped = linkedMapOf<String, MutableList<DocumentFile>>()
+            for (child in sstatesDir.listFiles()) {
+                if (!child.isFile) continue
+                val childName = child.name ?: continue
+                val titleId = ArmsX2SaveLayout.saveStateTitleIdForFile(childName) ?: continue
+                grouped.getOrPut(titleId) { mutableListOf() }.add(child)
+            }
+            for ((titleId, docs) in grouped) {
+                val stats = computeDocumentGroupStats(docs)
+                if (stats.fileCount == 0) continue
+                savesByTitle[titleId] = LocalSaveGame(
+                    titleId = titleId,
+                    userProfileId = "",
+                    lastModifiedMs = stats.lastModifiedMs,
+                    totalSizeBytes = stats.totalSizeBytes,
+                    fileCount = stats.fileCount,
+                    contentHash = stats.contentHash,
+                    source = LocalSaveSource.ARMSX2
+                )
+            }
+        }
+
+        return savesByTitle.values.sortedByDescending { it.lastModifiedMs }
+    }
+
+    private fun scanSingleArmsX2Save(rootDoc: DocumentFile, titleId: String): LocalSaveGame? {
+        val normalized = titleId.trim().uppercase()
+        val category = ArmsX2SaveLayout.categoryOf(normalized) ?: return null
+        val subdir = resolveArmsX2Subdir(rootDoc, category, createIfMissing = false) ?: return null
+
+        return when (category) {
+            ArmsX2SaveLayout.SaveCategory.MEMCARD -> {
+                var latest: LocalSaveGame? = null
+                for (child in findArmsX2MemcardDocs(subdir, normalized)) {
+                    val stats = computeArmsX2MemcardStats(child)
+                    if (stats.fileCount == 0) continue
+                    val candidate = LocalSaveGame(
+                        titleId = normalized,
+                        userProfileId = "",
+                        lastModifiedMs = stats.lastModifiedMs,
+                        totalSizeBytes = stats.totalSizeBytes,
+                        fileCount = stats.fileCount,
+                        contentHash = stats.contentHash,
+                        source = LocalSaveSource.ARMSX2
+                    )
+                    if (latest == null || candidate.lastModifiedMs > latest.lastModifiedMs) {
+                        latest = candidate
+                    }
+                }
+                latest
+            }
+            ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> {
+                val docs = findArmsX2SaveStateDocs(subdir, normalized)
+                if (docs.isEmpty()) return null
+                val stats = computeDocumentGroupStats(docs)
+                if (stats.fileCount == 0) return null
+                LocalSaveGame(
+                    titleId = normalized,
+                    userProfileId = "",
+                    lastModifiedMs = stats.lastModifiedMs,
+                    totalSizeBytes = stats.totalSizeBytes,
+                    fileCount = stats.fileCount,
+                    contentHash = stats.contentHash,
+                    source = LocalSaveSource.ARMSX2
+                )
+            }
+        }
+    }
+
+    private fun exportArmsX2SaveToZip(rootDoc: DocumentFile, titleId: String, targetZipFile: File): Boolean {
+        val normalized = titleId.trim().uppercase()
+        val category = ArmsX2SaveLayout.categoryOf(normalized) ?: return false
+        val subdir = resolveArmsX2Subdir(rootDoc, category, createIfMissing = false) ?: return false
+
+        targetZipFile.parentFile?.mkdirs()
+        if (targetZipFile.exists()) targetZipFile.delete()
+
+        val buffer = ByteArray(IO_BUFFER_SIZE)
+        val zippedFileCount = when (category) {
+            ArmsX2SaveLayout.SaveCategory.MEMCARD -> {
+                val candidates = findArmsX2MemcardDocs(subdir, normalized)
+                val targetDoc = when {
+                    candidates.isEmpty() -> return false
+                    candidates.size == 1 -> candidates.first()
+                    else -> candidates.maxByOrNull { computeArmsX2MemcardStats(it).lastModifiedMs } ?: return false
+                }
+                val entryName = targetDoc.name ?: return false
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(targetZipFile))).use { zos ->
+                    if (targetDoc.isDirectory) {
+                        val dirEntry = ZipEntry("$entryName/").apply {
+                            val mod = targetDoc.lastModified()
+                            if (mod > 0L) time = mod
+                        }
+                        zos.putNextEntry(dirEntry)
+                        zos.closeEntry()
+                        zipDocumentDirectory(targetDoc, entryName, zos, buffer)
+                    } else {
+                        zipSingleDocumentFile(targetDoc, entryName, zos, buffer)
+                    }
+                }
+            }
+            ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> {
+                val docs = findArmsX2SaveStateDocs(subdir, normalized).sortedBy { it.name.orEmpty() }
+                if (docs.isEmpty()) return false
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(targetZipFile))).use { zos ->
+                    var count = 0
+                    for (doc in docs) {
+                        val entryName = doc.name ?: continue
+                        count += zipSingleDocumentFile(doc, entryName, zos, buffer)
+                    }
+                    count
+                }
+            }
+        }
+
+        if (zippedFileCount == 0 || !targetZipFile.exists() || targetZipFile.length() <= 22L) {
+            targetZipFile.delete()
+            return false
+        }
+        return true
+    }
+
+    private fun importArmsX2SaveFromZip(
+        treeUri: Uri,
+        rootDoc: DocumentFile,
+        normalizedTitleId: String,
+        sourceZipFile: File
+    ): Boolean {
+        val category = ArmsX2SaveLayout.categoryOf(normalizedTitleId) ?: return false
+
+        // Validar el contenido del ZIP antes de crear backup o reemplazar archivos existentes
+        val stagedTopNames = mutableSetOf<String>()
+        var validFileCount = 0
+        runCatching {
+            ZipInputStream(BufferedInputStream(FileInputStream(sourceZipFile))).use { zis ->
+                var entry: ZipEntry? = zis.nextEntry
+                while (entry != null) {
+                    val cleanPath = entry.name.trimStart('/', '\\').replace('\\', '/')
+                    if (cleanPath.contains("..")) return false
+                    if (cleanPath.isNotEmpty()) {
+                        val entryPath = ArmsX2SaveLayout.stripCategoryPrefixesFromZipEntry(cleanPath, normalizedTitleId)
+                        if (entryPath.isNotEmpty()) {
+                            stagedTopNames.add(entryPath.substringBefore('/').lowercase())
+                            if (!entry.isDirectory) validFileCount++
+                        }
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+        }.onFailure { return false }
+
+        if (validFileCount == 0) return false
+
+        val targetSubdir = resolveArmsX2Subdir(rootDoc, category, createIfMissing = true) ?: return false
+
+        createLocalBackupIfPresent(treeUri, normalizedTitleId, LocalSaveSource.ARMSX2)
+
+        val existingToDelete = when (category) {
+            ArmsX2SaveLayout.SaveCategory.MEMCARD -> {
+                val byId = findArmsX2MemcardDocs(targetSubdir, normalizedTitleId)
+                val byCollision = targetSubdir.listFiles().filter { child ->
+                    child.name.orEmpty().lowercase() in stagedTopNames
+                }
+                (byId + byCollision).distinctBy { it.uri }
+            }
+            ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> {
+                val byId = findArmsX2SaveStateDocs(targetSubdir, normalizedTitleId)
+                val byCollision = targetSubdir.listFiles().filter { child ->
+                    child.isFile && child.name.orEmpty().lowercase() in stagedTopNames
+                }
+                (byId + byCollision).distinctBy { it.uri }
+            }
+        }
+        existingToDelete.forEach(::deleteRecursively)
+
+        val dirCache = mutableMapOf("" to targetSubdir)
+        fun resolveDir(relativePath: String): DocumentFile? {
+            val normalized = relativePath.trim('/', '\\').replace('\\', '/')
+            if (normalized.isEmpty()) return targetSubdir
+            dirCache[normalized]?.let { return it }
+
+            var currentPath = ""
+            var currentDoc: DocumentFile = targetSubdir
+            for (part in normalized.split('/').filter { it.isNotEmpty() }) {
+                currentPath = if (currentPath.isEmpty()) part else "$currentPath/$part"
+                val nextDoc = dirCache[currentPath]
+                    ?: currentDoc.findFile(part)
+                    ?: currentDoc.createDirectory(part)
+                    ?: return null
+                dirCache[currentPath] = nextDoc
+                currentDoc = nextDoc
+            }
+            return currentDoc
+        }
+
+        ZipInputStream(BufferedInputStream(FileInputStream(sourceZipFile))).use { zis ->
+            var entry: ZipEntry? = zis.nextEntry
+            val buffer = ByteArray(IO_BUFFER_SIZE)
+            while (entry != null) {
+                val cleanPath = entry.name.trimStart('/', '\\').replace('\\', '/')
+                if (cleanPath.isNotEmpty() && !cleanPath.contains("..")) {
+                    val entryPath = ArmsX2SaveLayout.stripCategoryPrefixesFromZipEntry(cleanPath, normalizedTitleId)
+                    if (entryPath.isNotEmpty()) {
+                        if (entry.isDirectory) {
+                            resolveDir(entryPath)
+                        } else {
+                            val lastSlash = entryPath.lastIndexOf('/')
+                            val dirPath = if (lastSlash >= 0) entryPath.substring(0, lastSlash) else ""
+                            val fileName = if (lastSlash >= 0) entryPath.substring(lastSlash + 1) else entryPath
+
+                            val parentDir = resolveDir(dirPath)
+                                ?: throw IllegalStateException("No se pudo preparar el directorio $dirPath para $fileName")
+
+                            val ext = fileName.substringAfterLast('.', "").lowercase()
+                            val mimeType = if (ext.isNotEmpty()) {
+                                MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                            } else {
+                                "application/octet-stream"
+                            }
+
+                            val targetDoc = parentDir.createFile(mimeType, fileName)
+                                ?: parentDir.createFile("application/octet-stream", fileName)
+                                ?: parentDir.findFile(fileName)
+                                ?: throw IllegalStateException("No se pudo crear el archivo $fileName en $dirPath")
+
+                            context.contentResolver.openOutputStream(targetDoc.uri, "w")?.use { out ->
+                                var read: Int
+                                while (zis.read(buffer).also { read = it } != -1) {
+                                    out.write(buffer, 0, read)
+                                }
+                                out.flush()
+                            } ?: throw IllegalStateException("No se pudo abrir el stream de escritura para $fileName")
+                        }
+                    }
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+        return true
+    }
+
+    private fun findArmsX2MemcardDocs(memcardsDir: DocumentFile, normalizedTitleId: String): List<DocumentFile> =
+        memcardsDir.listFiles().filter { child ->
+            val name = child.name ?: return@filter false
+            ArmsX2SaveLayout.memcardTitleIdForEntry(name, child.isDirectory) == normalizedTitleId
+        }
+
+    private fun findArmsX2SaveStateDocs(sstatesDir: DocumentFile, normalizedTitleId: String): List<DocumentFile> =
+        sstatesDir.listFiles().filter { child ->
+            val name = child.name ?: return@filter false
+            child.isFile && ArmsX2SaveLayout.saveStateTitleIdForFile(name) == normalizedTitleId
+        }
+
+    private fun zipSingleDocumentFile(
+        doc: DocumentFile,
+        entryPath: String,
+        zos: ZipOutputStream,
+        buffer: ByteArray
+    ): Int {
+        val entry = ZipEntry(entryPath).apply {
+            val mod = doc.lastModified()
+            if (mod > 0L) time = mod
+        }
+        zos.putNextEntry(entry)
+        context.contentResolver.openInputStream(doc.uri)?.use { input ->
+            var read: Int
+            while (input.read(buffer).also { read = it } != -1) {
+                zos.write(buffer, 0, read)
+            }
+        }
+        zos.closeEntry()
+        return 1
+    }
+
+    private fun computeArmsX2MemcardStats(doc: DocumentFile): DirStats =
+        if (doc.isDirectory) {
+            computeDirectoryStats(doc, initialRelPrefix = doc.name.orEmpty())
+        } else {
+            computeDocumentGroupStats(listOf(doc))
+        }
+
+    private fun computeDocumentGroupStats(docs: List<DocumentFile>): DirStats {
+        var maxModified = 0L
+        var totalSize = 0L
+        var count = 0
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(IO_BUFFER_SIZE)
+
+        for (doc in docs.sortedBy { it.name.orEmpty() }) {
+            val name = doc.name ?: continue
+            if (!doc.isFile) continue
+            count++
+            val len = doc.length()
+            val mod = doc.lastModified()
+            totalSize += len
+            if (mod > maxModified) maxModified = mod
+
+            digest.update(name.toByteArray(Charsets.UTF_8))
+            digest.update(len.toString().toByteArray(Charsets.UTF_8))
+            runCatching {
+                context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        digest.update(buffer, 0, read)
+                    }
+                }
+            }
+        }
+
+        val hashHex = digest.digest().joinToString("") { "%02x".format(it) }.take(16)
+        return DirStats(
+            lastModifiedMs = maxModified,
+            totalSizeBytes = totalSize,
+            fileCount = count,
+            contentHash = hashHex
+        )
+    }
+
+    private fun computeDirectoryStats(dir: DocumentFile, initialRelPrefix: String = ""): DirStats {
         var maxModified = 0L
         var totalSize = 0L
         var count = 0
@@ -538,7 +943,7 @@ class EdenStorageManager @Inject constructor(
             }
         }
 
-        walk(dir, "")
+        walk(dir, initialRelPrefix)
         if (maxModified == 0L) {
             val rootMod = dir.lastModified()
             if (rootMod > 0L) maxModified = rootMod

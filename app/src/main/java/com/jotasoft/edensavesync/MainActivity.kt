@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
                             LocalSaveSource.EDEN -> storageManager.createOpenEdenFolderIntent(useProvider)
                             LocalSaveSource.PEANUTS_NATIVE -> storageManager.createOpenPeanutsFolderIntent()
                             LocalSaveSource.BANANA_NATIVE -> storageManager.createOpenBananaFolderIntent()
+                            LocalSaveSource.ARMSX2 -> storageManager.createOpenArmsX2FolderIntent()
                         }
                     },
                     onConnectWithShizuku = ::connectWithShizuku,

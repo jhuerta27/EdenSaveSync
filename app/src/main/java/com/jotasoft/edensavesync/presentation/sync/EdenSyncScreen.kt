@@ -128,7 +128,8 @@ fun EdenSyncScreen(
                     folderPickerLauncher.launch(onOpenFolderIntent(source, true))
                 }
                 LocalSaveSource.PEANUTS_NATIVE,
-                LocalSaveSource.BANANA_NATIVE -> onConnectWithShizuku(source)
+                LocalSaveSource.BANANA_NATIVE,
+                LocalSaveSource.ARMSX2 -> onConnectWithShizuku(source)
             }
         },
         onUnlinkFolder = viewModel::onUnlinkFolder,

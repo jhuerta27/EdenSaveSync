@@ -84,6 +84,16 @@ fun EdenFolderSetupDialog(
             optionBDescRes = R.string.dialog_banana_folder_option_b_desc,
             optionBButtonRes = R.string.dialog_banana_folder_option_b_button
         )
+        LocalSaveSource.ARMSX2 -> FolderDialogResources(
+            titleRes = R.string.dialog_armsx2_folder_title,
+            introRes = R.string.dialog_armsx2_folder_intro,
+            optionATitleRes = R.string.dialog_armsx2_folder_option_a_title,
+            optionAStepsRes = R.string.dialog_armsx2_folder_option_a_steps,
+            optionAButtonRes = R.string.dialog_armsx2_folder_option_a_button,
+            optionBTitleRes = R.string.dialog_armsx2_folder_option_b_title,
+            optionBDescRes = R.string.dialog_armsx2_folder_option_b_desc,
+            optionBButtonRes = R.string.dialog_armsx2_folder_option_b_button
+        )
     }
 
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
