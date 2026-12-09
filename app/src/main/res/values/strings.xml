@@ -171,6 +171,8 @@
     <string name="ps2_sstate_fallback">Save States (%1$s)</string>
     <string name="ps2_memcard_named">%1$s (Memory Card)</string>
     <string name="ps2_sstates_named">%1$s (Save States)</string>
+    <string name="ps2_memcard_contains">Games: %1$s</string>
+    <string name="ps2_memcard_contains_more">Games: %1$s (+%2$d more)</string>
     <string name="bytes_b">%1$d B</string>
     <string name="bytes_kb">%1$.1f KB</string>
     <string name="bytes_mb">%1$.2f MB</string>

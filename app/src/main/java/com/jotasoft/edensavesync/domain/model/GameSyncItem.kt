@@ -11,4 +11,8 @@ data class GameSyncItem(
 ) {
     val uniqueKey: String
         get() = "${console.storageKey}:${titleId.uppercase()}"
+
+    val containedTitleIds: List<String>
+        get() = localSave?.containedTitleIds?.takeIf { it.isNotEmpty() }
+            ?: remoteSave?.containedTitleIds.orEmpty()
 }

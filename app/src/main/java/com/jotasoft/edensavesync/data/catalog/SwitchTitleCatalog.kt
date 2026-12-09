@@ -68,8 +68,12 @@ object SwitchTitleCatalog {
                 }
                 if (remoteFetchedThisSession.add(console)) {
                     runCatching {
-                        fetchRemoteCatalog(console = console)?.let { (_, rawJson) ->
-                            prefs.setCachedCatalogJson(console, rawJson)
+                        val bundledCount = titlesByConsole[console]?.size ?: 0
+                        fetchRemoteCatalog(console = console)?.let { (parsed, rawJson) ->
+                            // Evitar guardar catálogos masivos redundantes en SharedPreferences si no aportan entradas nuevas
+                            if (console != ConsolePlatform.PS2 || parsed.size > bundledCount) {
+                                prefs.setCachedCatalogJson(console, rawJson)
+                            }
                         }
                     }
                 }

@@ -74,9 +74,20 @@ internal object SaveReconciler {
         val remoteMap = remotes.associateBy { it.console to it.titleId.uppercase() }
         val allKeys = (localMap.keys + remoteMap.keys).distinct()
 
-        return allKeys.map { (console, titleId) ->
+        return allKeys.mapNotNull { (console, titleId) ->
             val local = localMap[console to titleId]
             val remote = remoteMap[console to titleId]
+
+            // Ocultar tarjetas de memoria vacías salvo que en Google Drive exista una versión
+            // distinta con partidas reales guardadas desde otro dispositivo.
+            if (local != null && local.isEmptyContainer) {
+                val remoteHasDifferentContent = remote != null &&
+                    (local.contentHash.isBlank() || remote.contentHash != local.contentHash)
+                if (!remoteHasDifferentContent) {
+                    return@mapNotNull null
+                }
+            }
+
             val recordKey = AppPreferences.recordKey(console, titleId)
             val syncedRecord = syncedRecords[recordKey]
 
@@ -122,6 +133,9 @@ internal object SaveReconciler {
             local != null && remote != null -> {
                 if (local.contentHash.isNotBlank() && local.contentHash == remote.contentHash) {
                     SyncRecommendation.IN_SYNC
+                } else if (local.isEmptyContainer) {
+                    // Nunca sobrescribir una tarjeta en la nube con una tarjeta local vacía recién creada
+                    SyncRecommendation.DOWNLOAD_FROM_CLOUD
                 } else if (
                     syncedRecord != null &&
                     syncedRecord.contentHash.isNotBlank() &&

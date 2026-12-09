@@ -585,6 +585,7 @@ class EdenStorageManager @Inject constructor(
                 val titleId = ArmsX2SaveLayout.memcardTitleIdForEntry(childName, child.isDirectory) ?: continue
                 val stats = computeArmsX2MemcardStats(child)
                 if (stats.fileCount == 0) continue
+                val inspection = inspectArmsX2MemcardDoc(child)
                 val candidate = LocalSaveGame(
                     titleId = titleId,
                     userProfileId = "",
@@ -592,7 +593,9 @@ class EdenStorageManager @Inject constructor(
                     totalSizeBytes = stats.totalSizeBytes,
                     fileCount = stats.fileCount,
                     contentHash = stats.contentHash,
-                    source = LocalSaveSource.ARMSX2
+                    source = LocalSaveSource.ARMSX2,
+                    containedTitleIds = inspection.gameSerials,
+                    isEmptyContainer = inspection.isValidPs2Image && inspection.isEmpty
                 )
                 val existing = savesByTitle[titleId]
                 if (existing == null || candidate.lastModifiedMs > existing.lastModifiedMs) {
@@ -639,6 +642,7 @@ class EdenStorageManager @Inject constructor(
                 for (child in findArmsX2MemcardDocs(subdir, normalized)) {
                     val stats = computeArmsX2MemcardStats(child)
                     if (stats.fileCount == 0) continue
+                    val inspection = inspectArmsX2MemcardDoc(child)
                     val candidate = LocalSaveGame(
                         titleId = normalized,
                         userProfileId = "",
@@ -646,7 +650,9 @@ class EdenStorageManager @Inject constructor(
                         totalSizeBytes = stats.totalSizeBytes,
                         fileCount = stats.fileCount,
                         contentHash = stats.contentHash,
-                        source = LocalSaveSource.ARMSX2
+                        source = LocalSaveSource.ARMSX2,
+                        containedTitleIds = inspection.gameSerials,
+                        isEmptyContainer = inspection.isValidPs2Image && inspection.isEmpty
                     )
                     if (latest == null || candidate.lastModifiedMs > latest.lastModifiedMs) {
                         latest = candidate
@@ -886,6 +892,23 @@ class EdenStorageManager @Inject constructor(
         }
         zos.closeEntry()
         return 1
+    }
+
+    private fun inspectArmsX2MemcardDoc(doc: DocumentFile): Ps2MemcardInspection {
+        if (doc.isDirectory) {
+            val childDirNames = doc.listFiles()
+                .filter { it.isDirectory }
+                .mapNotNull { it.name }
+            return Ps2MemcardInspector.inspectFolderEntryNames(childDirNames)
+        }
+        return runCatching {
+            context.contentResolver.openFileDescriptor(doc.uri, "r")?.use { pfd ->
+                FileInputStream(pfd.fileDescriptor).use { fis ->
+                    val size = doc.length().takeIf { it > 0L } ?: pfd.statSize
+                    Ps2MemcardInspector.inspectFileChannel(fis.channel, size)
+                }
+            }
+        }.getOrNull() ?: Ps2MemcardInspection(isValidPs2Image = false, isEmpty = false, gameSerials = emptyList())
     }
 
     private fun computeArmsX2MemcardStats(doc: DocumentFile): DirStats =

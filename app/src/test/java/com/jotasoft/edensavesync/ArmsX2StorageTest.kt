@@ -1,10 +1,15 @@
 package com.jotasoft.edensavesync
 
+import com.jotasoft.edensavesync.data.repository.SaveReconciler
 import com.jotasoft.edensavesync.data.storage.ArmsX2SaveLayout
+import com.jotasoft.edensavesync.data.storage.Ps2MemcardInspector
 import com.jotasoft.edensavesync.data.storage.shizuku.PeanutsShizukuFileHelper
 import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuPeanutsClient
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
+import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
+import com.jotasoft.edensavesync.domain.model.RemoteSaveGame
+import com.jotasoft.edensavesync.domain.model.SyncRecommendation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -337,5 +342,227 @@ class ArmsX2StorageTest {
         assertFalse(ArmsX2SaveLayout.validateZipFile(corruptZip, "MEMCARD_MCD001", isArmsX2 = true))
         assertFalse(PeanutsShizukuFileHelper.importArmsX2SaveFromZip(filesDir, "MEMCARD_MCD001", corruptZip))
         assertEquals("precious-ps2-save", existingCard.readText())
+    }
+
+    @Test
+    fun ps2MemcardInspector_detectsEmptyAndPopulatedCardsAcrossFatChainWithEcc() {
+        // 1. Tarjeta vacía recién formateada (con ECC de 16 bytes por página de 512 bytes)
+        val emptyCardBytes = buildSyntheticPs2Memcard(entries = emptyList(), withEcc = true)
+        val emptyFile = File(tempFolder.root, "Mcd002.ps2").apply { writeBytes(emptyCardBytes) }
+        val emptyInspection = Ps2MemcardInspector.inspectFile(emptyFile)
+        assertTrue(emptyInspection.isValidPs2Image)
+        assertTrue(emptyInspection.isEmpty)
+        assertTrue(emptyInspection.gameSerials.isEmpty())
+
+        // 2. Tarjeta con partidas distribuidas en varios clusters FAT + una entrada borrada (sin DF_EXISTS)
+        val populatedBytes = buildSyntheticPs2Memcard(
+            entries = listOf(
+                SyntheticDirEntry(name = "BESCES-50971KH", exists = true),
+                SyntheticDirEntry(name = "BASLUS-20312FFX", exists = false), // borrada -> ignorar
+                SyntheticDirEntry(name = "BASCUS-97399GOW", exists = true),
+                SyntheticDirEntry(name = "BESLES-52541GTA", exists = true)
+            ),
+            withEcc = true
+        )
+        val populatedFile = File(tempFolder.root, "Mcd001.ps2").apply { writeBytes(populatedBytes) }
+        val populatedInspection = Ps2MemcardInspector.inspectFile(populatedFile)
+        assertTrue(populatedInspection.isValidPs2Image)
+        assertFalse(populatedInspection.isEmpty)
+        assertEquals(
+            listOf("SCES-50971", "SCUS-97399", "SLES-52541"),
+            populatedInspection.gameSerials
+        )
+
+        // 3. Round-trip en scanArmsX2Saves + JSON AIDL
+        val filesDir = tempFolder.newFolder("armsx2_inspect", "files")
+        val memcardsDir = File(filesDir, "memcards").apply { mkdirs() }
+        populatedFile.copyTo(File(memcardsDir, "Mcd001.ps2"), overwrite = true)
+        emptyFile.copyTo(File(memcardsDir, "Mcd002.ps2"), overwrite = true)
+
+        val scanned = PeanutsShizukuFileHelper.scanArmsX2Saves(filesDir)
+        val mcd1 = scanned.first { it.titleId == "MEMCARD_MCD001" }
+        val mcd2 = scanned.first { it.titleId == "MEMCARD_MCD002" }
+        assertFalse(mcd1.isEmptyContainer)
+        assertEquals(listOf("SCES-50971", "SCUS-97399", "SLES-52541"), mcd1.containedTitleIds)
+        assertTrue(mcd2.isEmptyContainer)
+        assertTrue(mcd2.containedTitleIds.isEmpty())
+
+        val roundTripped = PeanutsShizukuFileHelper.fromJsonArray(
+            PeanutsShizukuFileHelper.toJsonArray(scanned),
+            LocalSaveSource.ARMSX2
+        )
+        assertEquals(scanned, roundTripped)
+    }
+
+    @Test
+    fun saveReconciler_hidesEmptyMemcardsUnlessRemoteHasDifferentRealSaves() {
+        val emptyLocalOnly = LocalSaveGame(
+            titleId = "MEMCARD_MCD002",
+            userProfileId = "",
+            lastModifiedMs = 1_800_000_000_000L,
+            totalSizeBytes = 8_650_752L,
+            fileCount = 1,
+            contentHash = "empty_hash_2",
+            source = LocalSaveSource.ARMSX2,
+            isEmptyContainer = true
+        )
+        val emptyAlreadySynced = LocalSaveGame(
+            titleId = "MEMCARD_MCD003",
+            userProfileId = "",
+            lastModifiedMs = 1_800_000_000_000L,
+            totalSizeBytes = 8_650_752L,
+            fileCount = 1,
+            contentHash = "empty_hash_3",
+            source = LocalSaveSource.ARMSX2,
+            isEmptyContainer = true
+        )
+        val emptyLocalWithPopulatedRemote = LocalSaveGame(
+            titleId = "MEMCARD_MCD001",
+            userProfileId = "",
+            lastModifiedMs = 1_900_000_000_000L, // más reciente localmente por instalación nueva
+            totalSizeBytes = 8_650_752L,
+            fileCount = 1,
+            contentHash = "empty_hash_1",
+            source = LocalSaveSource.ARMSX2,
+            isEmptyContainer = true
+        )
+
+        val remoteSameEmpty = RemoteSaveGame(
+            titleId = "MEMCARD_MCD003",
+            gameName = "PS2 Memory Card (MCD003)",
+            driveFileId = "drv_empty_3",
+            lastModifiedMs = 1_700_000_000_000L,
+            totalSizeBytes = 8_650_752L,
+            fileCount = 1,
+            contentHash = "empty_hash_3",
+            sourceDeviceName = "Galaxy Z Fold 8",
+            uploadedAtMs = 1_700_000_000_000L,
+            console = ConsolePlatform.PS2
+        )
+        val remotePopulated = RemoteSaveGame(
+            titleId = "MEMCARD_MCD001",
+            gameName = "PS2 Memory Card (MCD001)",
+            driveFileId = "drv_pop_1",
+            lastModifiedMs = 1_750_000_000_000L,
+            totalSizeBytes = 8_650_752L,
+            fileCount = 1,
+            contentHash = "real_games_hash_1",
+            sourceDeviceName = "AYN Odin 2",
+            uploadedAtMs = 1_750_000_000_000L,
+            console = ConsolePlatform.PS2,
+            containedTitleIds = listOf("SCES-50971")
+        )
+
+        val merged = SaveReconciler.mergeLocalAndRemoteByConsole(
+            locals = listOf(emptyLocalOnly, emptyAlreadySynced, emptyLocalWithPopulatedRemote),
+            remotes = listOf(remoteSameEmpty, remotePopulated),
+            syncedRecords = emptyMap(),
+            customNames = emptyMap(),
+            getLocalBackupCount = { _, _ -> 0 }
+        )
+
+        // MCD002 (vacía local) y MCD003 (vacía igual que Drive) deben quedar ocultas;
+        // MCD001 (vacía local pero con partidas reales en Drive) debe aparecer y recomendar DESCARGA.
+        assertEquals(1, merged.size)
+        val item = merged.first()
+        assertEquals("MEMCARD_MCD001", item.titleId)
+        assertEquals(SyncRecommendation.DOWNLOAD_FROM_CLOUD, item.recommendation)
+        assertEquals(listOf("SCES-50971"), item.containedTitleIds)
+    }
+
+    private data class SyntheticDirEntry(val name: String, val exists: Boolean)
+
+    private fun buildSyntheticPs2Memcard(
+        entries: List<SyntheticDirEntry>,
+        withEcc: Boolean
+    ): ByteArray {
+        val pageLen = 512
+        val spareLen = if (withEcc) 16 else 0
+        val rawPageSize = pageLen + spareLen
+        val pagesPerCluster = 2
+        val clusterSize = pageLen * pagesPerCluster // 1024 bytes -> 2 dir entries per cluster
+        val clustersPerCard = 64
+        val ifcCluster = 8
+        val fatCluster = 9
+        val allocOffset = 16
+        val image = ByteArray(clustersPerCard * pagesPerCluster * rawPageSize)
+
+        fun writeCluster(physicalCluster: Int, data: ByteArray) {
+            for (p in 0 until pagesPerCluster) {
+                val dstOff = (physicalCluster * pagesPerCluster + p) * rawPageSize
+                System.arraycopy(data, p * pageLen, image, dstOff, pageLen)
+            }
+        }
+
+        fun putU16LE(buf: ByteArray, off: Int, value: Int) {
+            buf[off] = (value and 0xFF).toByte()
+            buf[off + 1] = ((value ushr 8) and 0xFF).toByte()
+        }
+
+        fun putU32LE(buf: ByteArray, off: Int, value: Int) {
+            buf[off] = (value and 0xFF).toByte()
+            buf[off + 1] = ((value ushr 8) and 0xFF).toByte()
+            buf[off + 2] = ((value ushr 16) and 0xFF).toByte()
+            buf[off + 3] = ((value ushr 24) and 0xFF).toByte()
+        }
+
+        // Superblock (cluster 0)
+        val sb = ByteArray(clusterSize)
+        val magic = "Sony PS2 Memory Card Format ".toByteArray(Charsets.US_ASCII)
+        System.arraycopy(magic, 0, sb, 0, magic.size)
+        putU16LE(sb, 0x28, pageLen)
+        putU16LE(sb, 0x2A, pagesPerCluster)
+        putU16LE(sb, 0x2C, 16)
+        putU32LE(sb, 0x30, clustersPerCard)
+        putU32LE(sb, 0x34, allocOffset)
+        putU32LE(sb, 0x38, clustersPerCard - allocOffset)
+        putU32LE(sb, 0x3C, 0) // rootdir_cluster = 0
+        putU32LE(sb, 0x50, ifcCluster) // ifc_list[0]
+        writeCluster(0, sb)
+
+        // Indirect FAT cluster -> points entry 0 to fatCluster
+        val ifcData = ByteArray(clusterSize)
+        putU32LE(ifcData, 0, fatCluster)
+        writeCluster(ifcCluster, ifcData)
+
+        // Build root directory entries: ".", "..", plus synthetic entries
+        val allDirEntries = buildList {
+            add(SyntheticDirEntry(".", exists = true))
+            add(SyntheticDirEntry("..", exists = true))
+            addAll(entries)
+        }
+        val clustersNeeded = (allDirEntries.size + 1) / 2
+
+        // FAT chain for root directory clusters 0 -> 1 -> ... -> EOF
+        val fatData = ByteArray(clusterSize)
+        for (c in 0 until clustersNeeded) {
+            val fatValue = if (c + 1 < clustersNeeded) {
+                (0x80000000L or (c + 1).toLong()).toInt()
+            } else {
+                0xFFFFFFFF.toInt()
+            }
+            putU32LE(fatData, c * 4, fatValue)
+        }
+        writeCluster(fatCluster, fatData)
+
+        for (c in 0 until clustersNeeded) {
+            val clusterBuf = ByteArray(clusterSize)
+            for (slot in 0 until 2) {
+                val idx = c * 2 + slot
+                if (idx >= allDirEntries.size) break
+                val entry = allDirEntries[idx]
+                val off = slot * 512
+                val mode = (if (entry.exists) 0x8000 else 0) or 0x0027
+                putU16LE(clusterBuf, off, mode)
+                if (idx == 0) {
+                    putU32LE(clusterBuf, off + 0x04, allDirEntries.size)
+                }
+                val nameBytes = entry.name.toByteArray(Charsets.US_ASCII)
+                System.arraycopy(nameBytes, 0, clusterBuf, off + 0x40, minOf(nameBytes.size, 31))
+            }
+            writeCluster(allocOffset + c, clusterBuf)
+        }
+
+        return image
     }
 }

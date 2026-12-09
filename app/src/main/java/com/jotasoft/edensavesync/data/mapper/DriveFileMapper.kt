@@ -66,6 +66,12 @@ object DriveFileMapper {
         val sourceDevice = props["sourceDeviceName"]?.takeIf { it.isNotBlank() } ?: "Google Drive"
         val gameName = props["gameName"].orEmpty()
         val uploadedAtMs = props["uploadedAtMs"]?.toLongOrNull() ?: driveModTimeMs
+        val containedTitleIds = props["containedTitleIds"]
+            ?.split(',')
+            ?.map { it.trim().uppercase() }
+            ?.filter { it.isNotEmpty() }
+            ?.distinct()
+            .orEmpty()
 
         return RemoteSaveGame(
             titleId = titleId,
@@ -77,7 +83,8 @@ object DriveFileMapper {
             contentHash = contentHash,
             sourceDeviceName = sourceDevice,
             uploadedAtMs = uploadedAtMs,
-            console = console
+            console = console,
+            containedTitleIds = containedTitleIds
         )
     }
 }

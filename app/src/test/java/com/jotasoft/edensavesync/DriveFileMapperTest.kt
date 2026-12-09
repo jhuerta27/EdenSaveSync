@@ -50,7 +50,8 @@ class DriveFileMapperTest {
                 "fileCount" to "1",
                 "contentHash" to "ps2hash111111111",
                 "sourceDeviceName" to "AYN Odin 2",
-                "uploadedAtMs" to "1700000010000"
+                "uploadedAtMs" to "1700000010000",
+                "containedTitleIds" to "SCES-50971,SCUS-97399"
             )
         )
         val sstateMeta = DriveFileMetadata(
@@ -74,6 +75,7 @@ class DriveFileMapperTest {
         assertNotNull(remoteMc)
         assertEquals("MEMCARD_MCD001", remoteMc?.titleId)
         assertEquals(ConsolePlatform.PS2, remoteMc?.console)
+        assertEquals(listOf("SCES-50971", "SCUS-97399"), remoteMc?.containedTitleIds)
 
         assertNotNull(remoteSs)
         assertEquals("SSTATE_SCUS-97399", remoteSs?.titleId)

@@ -1,6 +1,8 @@
 package com.jotasoft.edensavesync.data.storage.shizuku
 
 import com.jotasoft.edensavesync.data.storage.ArmsX2SaveLayout
+import com.jotasoft.edensavesync.data.storage.Ps2MemcardInspection
+import com.jotasoft.edensavesync.data.storage.Ps2MemcardInspector
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import org.json.JSONArray
@@ -247,6 +249,7 @@ internal object PeanutsShizukuFileHelper {
                 val titleId = ArmsX2SaveLayout.memcardTitleIdForEntry(entry.name, entry.isDirectory) ?: continue
                 val stats = computeArmsX2MemcardStats(entry)
                 if (stats.fileCount == 0) continue
+                val inspection = inspectArmsX2Memcard(entry)
                 val candidate = LocalSaveGame(
                     titleId = titleId,
                     userProfileId = "",
@@ -254,7 +257,9 @@ internal object PeanutsShizukuFileHelper {
                     totalSizeBytes = stats.totalSizeBytes,
                     fileCount = stats.fileCount,
                     contentHash = stats.contentHash,
-                    source = source
+                    source = source,
+                    containedTitleIds = inspection.gameSerials,
+                    isEmptyContainer = inspection.isValidPs2Image && inspection.isEmpty
                 )
                 val existing = savesByTitle[titleId]
                 if (existing == null || candidate.lastModifiedMs > existing.lastModifiedMs) {
@@ -306,6 +311,7 @@ internal object PeanutsShizukuFileHelper {
                 for (entry in findArmsX2MemcardEntries(subdir, normalized)) {
                     val stats = computeArmsX2MemcardStats(entry)
                     if (stats.fileCount == 0) continue
+                    val inspection = inspectArmsX2Memcard(entry)
                     val candidate = LocalSaveGame(
                         titleId = normalized,
                         userProfileId = "",
@@ -313,7 +319,9 @@ internal object PeanutsShizukuFileHelper {
                         totalSizeBytes = stats.totalSizeBytes,
                         fileCount = stats.fileCount,
                         contentHash = stats.contentHash,
-                        source = source
+                        source = source,
+                        containedTitleIds = inspection.gameSerials,
+                        isEmptyContainer = inspection.isValidPs2Image && inspection.isEmpty
                     )
                     if (latest == null || candidate.lastModifiedMs > latest.lastModifiedMs) {
                         latest = candidate
@@ -617,6 +625,17 @@ internal object PeanutsShizukuFileHelper {
         return 1
     }
 
+    private fun inspectArmsX2Memcard(entry: File): Ps2MemcardInspection =
+        if (entry.isDirectory) {
+            val childDirNames = entry.listFiles()
+                ?.filter { it.isDirectory }
+                ?.map { it.name }
+                .orEmpty()
+            Ps2MemcardInspector.inspectFolderEntryNames(childDirNames)
+        } else {
+            Ps2MemcardInspector.inspectFile(entry)
+        }
+
     private fun computeArmsX2MemcardStats(entry: File): DirStats =
         if (entry.isDirectory) {
             computeDirectoryStats(entry, initialRelPrefix = entry.name)
@@ -697,20 +716,38 @@ internal object PeanutsShizukuFileHelper {
         put("totalSizeBytes", save.totalSizeBytes)
         put("fileCount", save.fileCount)
         put("contentHash", save.contentHash)
+        if (save.containedTitleIds.isNotEmpty()) {
+            put("containedTitleIds", JSONArray(save.containedTitleIds))
+        }
+        if (save.isEmptyContainer) {
+            put("isEmptyContainer", true)
+        }
     }
 
     fun fromJsonObject(
         obj: JSONObject,
         source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
-    ): LocalSaveGame = LocalSaveGame(
-        titleId = obj.getString("titleId"),
-        userProfileId = "",
-        lastModifiedMs = obj.optLong("lastModifiedMs", 0L),
-        totalSizeBytes = obj.optLong("totalSizeBytes", 0L),
-        fileCount = obj.optInt("fileCount", 0),
-        contentHash = obj.optString("contentHash", ""),
-        source = source
-    )
+    ): LocalSaveGame {
+        val contained = obj.optJSONArray("containedTitleIds")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i, "").trim()
+                    if (v.isNotEmpty()) add(v)
+                }
+            }
+        }.orEmpty()
+        return LocalSaveGame(
+            titleId = obj.getString("titleId"),
+            userProfileId = "",
+            lastModifiedMs = obj.optLong("lastModifiedMs", 0L),
+            totalSizeBytes = obj.optLong("totalSizeBytes", 0L),
+            fileCount = obj.optInt("fileCount", 0),
+            contentHash = obj.optString("contentHash", ""),
+            source = source,
+            containedTitleIds = contained,
+            isEmptyContainer = obj.optBoolean("isEmptyContainer", false)
+        )
+    }
 
     private fun findTitleDir(savesDir: File, normalizedTitleId: String): File? =
         savesDir.listFiles()?.firstOrNull {

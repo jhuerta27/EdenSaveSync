@@ -783,6 +783,19 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
             put("contentHash", localSave.contentHash)
             put("sourceDeviceName", deviceName.take(50))
             put("uploadedAtMs", nowMs.toString())
+            if (localSave.containedTitleIds.isNotEmpty()) {
+                val serialized = buildString {
+                    for (serial in localSave.containedTitleIds) {
+                        val candidate = if (isEmpty()) serial else "$this,$serial"
+                        if (candidate.length > 96) break
+                        if (isNotEmpty()) append(',')
+                        append(serial)
+                    }
+                }
+                if (serialized.isNotEmpty()) {
+                    put("containedTitleIds", serialized)
+                }
+            }
         }
 
         val metadata = JSONObject().apply {
@@ -916,7 +929,8 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
             contentHash = localSave.contentHash,
             sourceDeviceName = deviceName,
             uploadedAtMs = nowMs,
-            console = localSave.console
+            console = localSave.console,
+            containedTitleIds = localSave.containedTitleIds
         )
     }
 

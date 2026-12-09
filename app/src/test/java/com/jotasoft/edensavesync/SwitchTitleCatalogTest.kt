@@ -50,11 +50,13 @@ class SwitchTitleCatalogTest {
         val ps2Parsed = SwitchTitleCatalog.parseCatalogJson(
             resolveCatalogAssetFile(ConsolePlatform.PS2).readText()
         )
+        assertTrue("PS2 catalog should contain >10,000 official PCSX2 titles", (ps2Parsed?.size ?: 0) > 10_000)
+        assertEquals("Kingdom Hearts", ps2Parsed?.get("SCES-50971"))
         assertEquals("God of War", ps2Parsed?.get("SCUS-97399"))
         assertEquals("Final Fantasy X", ps2Parsed?.get("SLUS-20312"))
-        assertEquals("Jak X: Combat Racing", ps2Parsed?.get("SCUS-97429"))
+        assertEquals("Jak X - Combat Racing", ps2Parsed?.get("SCUS-97429"))
         assertEquals("Black", ps2Parsed?.get("SLUS-21376"))
-        assertEquals("Star Wars: Battlefront II", ps2Parsed?.get("SLUS-21240"))
+        assertEquals("Star Wars - Battlefront II", ps2Parsed?.get("SLUS-21240"))
     }
 
     @Test

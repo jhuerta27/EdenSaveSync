@@ -171,6 +171,8 @@
     <string name="ps2_sstate_fallback">Estados guardados (%1$s)</string>
     <string name="ps2_memcard_named">%1$s (Tarjeta de memoria)</string>
     <string name="ps2_sstates_named">%1$s (Estados guardados)</string>
+    <string name="ps2_memcard_contains">Juegos: %1$s</string>
+    <string name="ps2_memcard_contains_more">Juegos: %1$s (+%2$d más)</string>
     <string name="bytes_b">%1$d B</string>
     <string name="bytes_kb">%1$.1f KB</string>
     <string name="bytes_mb">%1$.2f MB</string>
