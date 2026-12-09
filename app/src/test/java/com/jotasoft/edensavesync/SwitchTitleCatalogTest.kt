@@ -52,6 +52,9 @@ class SwitchTitleCatalogTest {
         )
         assertEquals("God of War", ps2Parsed?.get("SCUS-97399"))
         assertEquals("Final Fantasy X", ps2Parsed?.get("SLUS-20312"))
+        assertEquals("Jak X: Combat Racing", ps2Parsed?.get("SCUS-97429"))
+        assertEquals("Black", ps2Parsed?.get("SLUS-21376"))
+        assertEquals("Star Wars: Battlefront II", ps2Parsed?.get("SLUS-21240"))
     }
 
     @Test
@@ -182,6 +185,10 @@ class SwitchTitleCatalogTest {
         assertEquals(
             "Final Fantasy X (Memory Card)",
             SwitchTitleCatalog.resolveName("MEMCARD_SLUS-20312", emptyMap(), ConsolePlatform.PS2)
+        )
+        assertEquals(
+            "Final Fantasy X (Memory Card)",
+            SwitchTitleCatalog.resolveName("MEMCARD_SLUS-20312_DIR", emptyMap(), ConsolePlatform.PS2)
         )
         assertEquals(
             "PS2 Memory Card (MCD001)",

@@ -155,8 +155,8 @@ object SwitchTitleCatalog {
         val catalog = titlesByConsole[console] ?: return null
         catalog[normalized]?.let { return it }
         if (console == ConsolePlatform.PS2) {
-            val innerKey = ArmsX2SaveLayout.extractInnerKey(normalized)
-            val baseTitle = catalog[innerKey] ?: return null
+            val catalogKey = ArmsX2SaveLayout.extractCatalogSerial(normalized)
+            val baseTitle = catalog[catalogKey] ?: return null
             return when (ArmsX2SaveLayout.categoryOf(normalized)) {
                 ArmsX2SaveLayout.SaveCategory.MEMCARD -> "$baseTitle (Memory Card)"
                 ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> "$baseTitle (Save States)"

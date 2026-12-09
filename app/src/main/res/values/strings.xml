@@ -143,7 +143,7 @@
     <string name="dialog_banana_folder_option_b_button">Open saves or custom folder</string>
 
     <string name="dialog_armsx2_folder_title">Link ARMSX2 (PS2)</string>
-    <string name="dialog_armsx2_folder_intro">ARMSX2 stores PlayStation 2 memory cards (memcards/) and quick save states (sstates/) in:\nAndroid/data/come.nanodata.armsx2/files\n\nBoth memory cards and save states are detected and synced automatically to EdenSaveSync/PS2/.\n\n⚠️ Shizuku is required to access Android/data on Android 11+ phones (such as Samsung Galaxy), unless you configured a custom ARMSX2 data folder.</string>
+    <string name="dialog_armsx2_folder_intro">ARMSX2 stores PlayStation 2 memory cards (memcards/) and quick save states (sstates/) in:\nAndroid/data/come.nanodata.armsx2/files\n\nBoth memory cards and save states are detected and synced automatically to EdenSaveSync/PS2/. Keep regular in-game memory card saves too, as save states (.p2s) are larger and depend on the ARMSX2 version.\n\n⚠️ Shizuku is required to access Android/data on Android 11+ phones (such as Samsung Galaxy), unless you configured a custom ARMSX2 data folder.</string>
     <string name="dialog_armsx2_folder_option_a_title">Option A — Shizuku Access (Recommended for Android/data):</string>
     <string name="dialog_armsx2_folder_option_a_steps">1. Open the Shizuku app and start it using Wireless Debugging.\n2. Tap the button below and grant Shizuku permission.\n3. The app will automatically access both memcards/ and sstates/ inside ARMSX2.</string>
     <string name="dialog_armsx2_folder_option_a_button">Connect with Shizuku</string>

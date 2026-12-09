@@ -82,5 +82,13 @@ class DriveFileMapperTest {
         // Los IDs de PS2 no se aceptan como partidas de Switch
         assertNull(DriveFileMapper.toRemoteSaveGame(memcardMeta, ConsolePlatform.SWITCH))
         assertNull(DriveFileMapper.toRemoteSaveGame(sstateMeta, ConsolePlatform.SWITCH_2))
+
+        // Un serial PS2 sin prefijo MEMCARD_/SSTATE_ tampoco se acepta para evitar descargas imposibles
+        val unprefixedPs2 = DriveFileMetadata(
+            id = "drive_ps2_raw",
+            name = "SCUS-97399.zip",
+            appProperties = mapOf("titleId" to "SCUS-97399")
+        )
+        assertNull(DriveFileMapper.toRemoteSaveGame(unprefixedPs2, ConsolePlatform.PS2))
     }
 }

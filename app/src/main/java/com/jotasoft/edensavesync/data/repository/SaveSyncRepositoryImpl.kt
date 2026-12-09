@@ -360,6 +360,7 @@ internal object SaveSyncOperations {
             val recordKey = AppPreferences.recordKey(item.console, item.titleId)
             if (remote.gameName.isNotBlank() &&
                 !SaveReconciler.isFallbackGameName(remote.gameName) &&
+                SwitchTitleCatalog.resolveTitle(item.titleId, item.console) == null &&
                 getCustomGameNames()[recordKey].isNullOrBlank()
             ) {
                 setCustomGameName(item.titleId, remote.gameName)

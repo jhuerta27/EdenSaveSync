@@ -11,6 +11,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -374,6 +375,8 @@ internal object PeanutsShizukuFileHelper {
                 val files = findArmsX2SaveStateFiles(subdir, normalized).sortedBy { it.name }
                 if (files.isEmpty()) return false
                 ZipOutputStream(BufferedOutputStream(FileOutputStream(targetZipFile))).use { zos ->
+                    // Los archivos .p2s ya vienen comprimidos internamente; evitar recomprimirlos ahorra CPU y batería
+                    zos.setLevel(Deflater.NO_COMPRESSION)
                     var count = 0
                     for (file in files) {
                         count += zipSingleFile(file, file.name, zos, buffer)
@@ -414,8 +417,14 @@ internal object PeanutsShizukuFileHelper {
                 while (entry != null) {
                     val cleanPath = entry.name.trimStart('/', '\\').replace('\\', '/')
                     if (cleanPath.isNotEmpty()) {
+                        if (!ArmsX2SaveLayout.isSafeRelativeZipPath(cleanPath)) {
+                            return false
+                        }
                         val entryPath = ArmsX2SaveLayout.stripCategoryPrefixesFromZipEntry(cleanPath, normalized)
                         if (entryPath.isNotEmpty()) {
+                            if (!ArmsX2SaveLayout.isValidZipEntryForTarget(entryPath, entry.isDirectory, normalized)) {
+                                return false
+                            }
                             val outFile = File(stagingDir, entryPath)
                             val canonicalOut = outFile.canonicalPath
                             val isInsideStaging = canonicalOut == canonicalStagingRoot ||
@@ -455,22 +464,11 @@ internal object PeanutsShizukuFileHelper {
                 return false
             }
 
-            val stagedNameSet = stagedTopLevel.map { it.name.lowercase() }.toSet()
+            // Todas las entradas ya están validadas para pertenecer a `normalized`, por lo que
+            // únicamente se reemplazan los elementos existentes pertenecientes al mismo `titleId`.
             val existingToReplace = when (category) {
-                ArmsX2SaveLayout.SaveCategory.MEMCARD -> {
-                    val byId = findArmsX2MemcardEntries(targetSubdir, normalized)
-                    val byCollision = targetSubdir.listFiles().orEmpty().filter { child ->
-                        child.name.lowercase() in stagedNameSet
-                    }
-                    (byId + byCollision).distinctBy { it.name }
-                }
-                ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> {
-                    val byId = findArmsX2SaveStateFiles(targetSubdir, normalized)
-                    val byCollision = targetSubdir.listFiles().orEmpty().filter { child ->
-                        child.isFile && child.name.lowercase() in stagedNameSet
-                    }
-                    (byId + byCollision).distinctBy { it.name }
-                }
+                ArmsX2SaveLayout.SaveCategory.MEMCARD -> findArmsX2MemcardEntries(targetSubdir, normalized)
+                ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> findArmsX2SaveStateFiles(targetSubdir, normalized)
             }
 
             if (existingToReplace.isNotEmpty()) {
@@ -490,6 +488,8 @@ internal object PeanutsShizukuFileHelper {
 
             for (stagedItem in stagedTopLevel) {
                 val dest = File(targetSubdir, stagedItem.name)
+                // Registrar antes de copiar para que cualquier copia parcial también se limpie en rollback
+                placedTargets.add(dest)
                 val moved = stagedItem.renameTo(dest) ||
                     runCatching {
                         stagedItem.copyRecursively(dest, overwrite = true)
@@ -498,7 +498,6 @@ internal object PeanutsShizukuFileHelper {
                     rollbackArmsX2Import(targetSubdir, placedTargets, displacedBackupDir, displacedNames)
                     return false
                 }
-                placedTargets.add(dest)
             }
 
             displacedBackupDir?.let { cleanupDisplacedDir(targetSubdir, it) }
@@ -520,7 +519,9 @@ internal object PeanutsShizukuFileHelper {
         displacedNames: List<String>
     ) {
         placedTargets.forEach { placed ->
-            runCatching { placed.deleteRecursively() }
+            if (placed.exists()) {
+                runCatching { placed.deleteRecursively() }
+            }
         }
         if (displacedBackupDir != null && displacedBackupDir.exists()) {
             for (name in displacedNames) {
@@ -529,6 +530,9 @@ internal object PeanutsShizukuFileHelper {
                 if (oldEntry.exists() && !originalLoc.exists()) {
                     runCatching { oldEntry.renameTo(originalLoc) }
                 }
+            }
+            if (displacedBackupDir.listFiles().isNullOrEmpty()) {
+                runCatching { displacedBackupDir.delete() }
             }
         }
     }
@@ -554,7 +558,17 @@ internal object PeanutsShizukuFileHelper {
             return null
         }
 
-        val filesBase = if (!rootDir.name.equals("files", ignoreCase = true)) {
+        // Comprobar primero si `rootDir` ya contiene directamente `memcards/` o `sstates/`
+        val directTarget = rootDir.listFiles()?.firstOrNull {
+            it.isDirectory && it.name.equals(targetName, ignoreCase = true)
+        }
+        if (directTarget != null) return directTarget
+
+        val hasDirectSiblingCategory = rootDir.listFiles()?.any {
+            it.isDirectory && it.name.equals(otherName, ignoreCase = true)
+        } == true
+
+        val filesBase = if (!hasDirectSiblingCategory && !rootDir.name.equals("files", ignoreCase = true)) {
             val filesChild = File(rootDir, "files")
             if (filesChild.isDirectory) filesChild else rootDir
         } else {
@@ -627,12 +641,10 @@ internal object PeanutsShizukuFileHelper {
 
             digest.update(file.name.toByteArray(Charsets.UTF_8))
             digest.update(len.toString().toByteArray(Charsets.UTF_8))
-            runCatching {
-                BufferedInputStream(FileInputStream(file)).use { input ->
-                    var read: Int
-                    while (input.read(buffer).also { read = it } != -1) {
-                        digest.update(buffer, 0, read)
-                    }
+            BufferedInputStream(FileInputStream(file)).use { input ->
+                var read: Int
+                while (input.read(buffer).also { read = it } != -1) {
+                    digest.update(buffer, 0, read)
                 }
             }
         }
@@ -785,12 +797,10 @@ internal object PeanutsShizukuFileHelper {
 
                     digest.update(relPath.toByteArray(Charsets.UTF_8))
                     digest.update(len.toString().toByteArray(Charsets.UTF_8))
-                    runCatching {
-                        BufferedInputStream(FileInputStream(child)).use { input ->
-                            var read: Int
-                            while (input.read(buffer).also { read = it } != -1) {
-                                digest.update(buffer, 0, read)
-                            }
+                    BufferedInputStream(FileInputStream(child)).use { input ->
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            digest.update(buffer, 0, read)
                         }
                     }
                 }

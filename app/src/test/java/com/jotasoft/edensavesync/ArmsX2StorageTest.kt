@@ -39,11 +39,15 @@ class ArmsX2StorageTest {
     }
 
     @Test
-    fun saveLayout_parsesMemcardsSaveStatesAndIgnoresBackups() {
+    fun saveLayout_parsesMemcardsSaveStatesAndMaintainsDriveIdInvariant() {
         assertEquals("MEMCARD_MCD001", ArmsX2SaveLayout.memcardTitleIdForEntry("Mcd001.ps2", isDirectory = false))
         assertEquals("MEMCARD_SLUS-20312", ArmsX2SaveLayout.memcardTitleIdForEntry("SLUS-20312.ps2", isDirectory = false))
-        assertEquals("MEMCARD_SLOT_A", ArmsX2SaveLayout.memcardTitleIdForEntry("Slot A.mcd", isDirectory = false))
-        assertEquals("MEMCARD_FOLDERCARD", ArmsX2SaveLayout.memcardTitleIdForEntry("FolderCard.ps2", isDirectory = true))
+        assertEquals("MEMCARD_SLOT_A_MCD", ArmsX2SaveLayout.memcardTitleIdForEntry("Slot A.mcd", isDirectory = false))
+        assertEquals("MEMCARD_SLOT_A_MCR", ArmsX2SaveLayout.memcardTitleIdForEntry("Slot A.mcr", isDirectory = false))
+        assertEquals("MEMCARD_FOLDERCARD_DIR", ArmsX2SaveLayout.memcardTitleIdForEntry("FolderCard.ps2", isDirectory = true))
+        assertEquals("MEMCARD_CARD", ArmsX2SaveLayout.memcardTitleIdForEntry("-card.ps2", isDirectory = false))
+        assertEquals("MEMCARD_GAME_2", ArmsX2SaveLayout.memcardTitleIdForEntry("Game..2.ps2", isDirectory = false))
+        assertNull(ArmsX2SaveLayout.memcardTitleIdForEntry("---.ps2", isDirectory = false))
         assertNull(ArmsX2SaveLayout.memcardTitleIdForEntry("Mcd001.ps2.bak", isDirectory = false))
         assertNull(ArmsX2SaveLayout.memcardTitleIdForEntry(".tmp_123", isDirectory = true))
         assertNull(ArmsX2SaveLayout.memcardTitleIdForEntry("readme.txt", isDirectory = false))
@@ -68,8 +72,36 @@ class ArmsX2StorageTest {
             "SSTATE_HOMEBREW_DEMO",
             ArmsX2SaveLayout.saveStateTitleIdForFile("Homebrew Demo (1234ABCD).00.p2s")
         )
+        assertEquals(
+            "SSTATE_LEADING-DASH",
+            ArmsX2SaveLayout.saveStateTitleIdForFile("-leading-dash (1234ABCD).00.p2s")
+        )
+        assertNull(ArmsX2SaveLayout.saveStateTitleIdForFile("---.00.p2s"))
         assertNull(ArmsX2SaveLayout.saveStateTitleIdForFile("SCUS-97399 (A1B2C3D4).00.p2s.backup"))
         assertNull(ArmsX2SaveLayout.saveStateTitleIdForFile("notes.txt"))
+
+        // Invariante: todo ID emitido por ArmsX2SaveLayout debe ser válido para Drive y tener categoría
+        val sampleEntries = listOf(
+            "Mcd001.ps2" to false,
+            "Mcd001.mcd" to false,
+            "Mcd001.mcr" to false,
+            "Mcd001" to true,
+            "-card-.ps2" to false,
+            ("A".repeat(90) + ".mcd") to false,
+            ("B".repeat(90)) to true,
+            "memcards" to true
+        )
+        for ((name, isDir) in sampleEntries) {
+            val id = ArmsX2SaveLayout.memcardTitleIdForEntry(name, isDir)
+            assertNotNull("Expected valid ID for $name", id)
+            assertTrue("ID $id must pass Drive validation", ArmsX2SaveLayout.isValidPs2DriveTitleId(id!!))
+            assertEquals(ArmsX2SaveLayout.SaveCategory.MEMCARD, ArmsX2SaveLayout.categoryOf(id))
+        }
+
+        // Seriales sin prefijo no son IDs válidos de Drive (evita elementos imposibles de importar)
+        assertFalse(ArmsX2SaveLayout.isValidPs2DriveTitleId("SCUS-97399"))
+        assertNull(ArmsX2SaveLayout.categoryOf("SCUS-97399"))
+        assertFalse(ArmsX2SaveLayout.isValidPs2DriveTitleId("MEMCARD_-CARD"))
     }
 
     @Test
@@ -99,7 +131,7 @@ class ArmsX2StorageTest {
         assertTrue(scanned.all { it.source == LocalSaveSource.ARMSX2 && it.console == ConsolePlatform.PS2 })
 
         val mcd001 = scanned.first { it.titleId == "MEMCARD_MCD001" }
-        val folderCardItem = scanned.first { it.titleId == "MEMCARD_FOLDERCARD" }
+        val folderCardItem = scanned.first { it.titleId == "MEMCARD_FOLDERCARD_DIR" }
         val gowStates = scanned.first { it.titleId == "SSTATE_SCUS-97399" }
         val ffxStates = scanned.first { it.titleId == "SSTATE_SLES-50490" }
 
@@ -121,19 +153,22 @@ class ArmsX2StorageTest {
 
         val mcdZip = File(tempFolder.root, "mcd001.zip")
         assertTrue(PeanutsShizukuFileHelper.exportArmsX2SaveToZip(srcFilesDir, "MEMCARD_MCD001", mcdZip))
+        assertTrue(ArmsX2SaveLayout.validateZipFile(mcdZip, "MEMCARD_MCD001", isArmsX2 = true))
         assertTrue(PeanutsShizukuFileHelper.importArmsX2SaveFromZip(dstFilesDir, "MEMCARD_MCD001", mcdZip))
 
         val folderZip = File(tempFolder.root, "foldercard.zip")
-        assertTrue(PeanutsShizukuFileHelper.exportArmsX2SaveToZip(srcFilesDir, "MEMCARD_FOLDERCARD", folderZip))
-        assertTrue(PeanutsShizukuFileHelper.importArmsX2SaveFromZip(dstFilesDir, "MEMCARD_FOLDERCARD", folderZip))
+        assertTrue(PeanutsShizukuFileHelper.exportArmsX2SaveToZip(srcFilesDir, "MEMCARD_FOLDERCARD_DIR", folderZip))
+        assertTrue(ArmsX2SaveLayout.validateZipFile(folderZip, "MEMCARD_FOLDERCARD_DIR", isArmsX2 = true))
+        assertTrue(PeanutsShizukuFileHelper.importArmsX2SaveFromZip(dstFilesDir, "MEMCARD_FOLDERCARD_DIR", folderZip))
 
         val gowZip = File(tempFolder.root, "gow_sstates.zip")
         assertTrue(PeanutsShizukuFileHelper.exportArmsX2SaveToZip(srcFilesDir, "SSTATE_SCUS-97399", gowZip))
+        assertTrue(ArmsX2SaveLayout.validateZipFile(gowZip, "SSTATE_SCUS-97399", isArmsX2 = true))
         assertTrue(PeanutsShizukuFileHelper.importArmsX2SaveFromZip(dstFilesDir, "SSTATE_SCUS-97399", gowZip))
 
         // Comprobar hashes y ficheros exactos tras la importación
         val importedMcd = PeanutsShizukuFileHelper.scanSingleArmsX2Save(dstFilesDir, "MEMCARD_MCD001")
-        val importedFolder = PeanutsShizukuFileHelper.scanSingleArmsX2Save(dstFilesDir, "MEMCARD_FOLDERCARD")
+        val importedFolder = PeanutsShizukuFileHelper.scanSingleArmsX2Save(dstFilesDir, "MEMCARD_FOLDERCARD_DIR")
         val importedGow = PeanutsShizukuFileHelper.scanSingleArmsX2Save(dstFilesDir, "SSTATE_SCUS-97399")
 
         assertNotNull(importedMcd)
@@ -146,6 +181,106 @@ class ArmsX2StorageTest {
         assertTrue(File(dstFilesDir, "memcards/FolderCard.ps2/BASCUS-97399GOW/gow_save.bin").isFile)
         assertTrue(File(dstFilesDir, "sstates/SCUS-97399 (11223344).00.p2s").isFile)
         assertTrue(File(dstFilesDir, "sstates/SCUS-97399 (11223344).01.p2s").isFile)
+    }
+
+    @Test
+    fun memcardSameStemDifferentType_neverCollideOrDeleteEachOther() {
+        val filesDir = tempFolder.newFolder("armsx2_no_collision", "files")
+        val memcardsDir = File(filesDir, "memcards").apply { mkdirs() }
+        File(memcardsDir, "Mcd001.ps2").writeText("ps2-card-v1")
+        File(memcardsDir, "Mcd001.mcd").writeText("mcd-card-v1")
+        val folderCard = File(memcardsDir, "Mcd001").apply { mkdirs() }
+        File(folderCard, "_pcsx2_superblock").writeText("dir-card-v1")
+
+        val scanned = PeanutsShizukuFileHelper.scanArmsX2Saves(filesDir)
+        assertEquals(
+            setOf("MEMCARD_MCD001", "MEMCARD_MCD001_MCD", "MEMCARD_MCD001_DIR"),
+            scanned.map { it.titleId }.toSet()
+        )
+
+        val updatedPs2Zip = File(tempFolder.root, "mcd001_v2.zip")
+        ZipOutputStream(FileOutputStream(updatedPs2Zip)).use { zos ->
+            zos.putNextEntry(ZipEntry("Mcd001.ps2"))
+            zos.write("ps2-card-v2".toByteArray())
+            zos.closeEntry()
+        }
+
+        assertTrue(PeanutsShizukuFileHelper.importArmsX2SaveFromZip(filesDir, "MEMCARD_MCD001", updatedPs2Zip))
+        assertEquals("ps2-card-v2", File(memcardsDir, "Mcd001.ps2").readText())
+        assertEquals("mcd-card-v1", File(memcardsDir, "Mcd001.mcd").readText())
+        assertEquals("dir-card-v1", File(memcardsDir, "Mcd001/_pcsx2_superblock").readText())
+    }
+
+    @Test
+    fun folderMemcardNamedMemcards_andDoubleDotFilename_roundTripSafely() {
+        val srcDir = tempFolder.newFolder("armsx2_edge_src", "files")
+        val srcMemcards = File(srcDir, "memcards").apply { mkdirs() }
+        val namedMemcardsDir = File(srcMemcards, "memcards").apply { mkdirs() }
+        File(namedMemcardsDir, "_pcsx2_superblock").writeText("nested-memcards-folder-card")
+        File(srcMemcards, "Game..2.ps2").writeText("double-dot-card")
+
+        val dstDir = tempFolder.newFolder("armsx2_edge_dst", "files")
+
+        val folderZip = File(tempFolder.root, "memcards_dir.zip")
+        assertTrue(PeanutsShizukuFileHelper.exportArmsX2SaveToZip(srcDir, "MEMCARD_MEMCARDS_DIR", folderZip))
+        assertTrue(ArmsX2SaveLayout.validateZipFile(folderZip, "MEMCARD_MEMCARDS_DIR", isArmsX2 = true))
+        assertTrue(PeanutsShizukuFileHelper.importArmsX2SaveFromZip(dstDir, "MEMCARD_MEMCARDS_DIR", folderZip))
+        assertEquals(
+            "nested-memcards-folder-card",
+            File(dstDir, "memcards/memcards/_pcsx2_superblock").readText()
+        )
+
+        val doubleDotZip = File(tempFolder.root, "double_dot.zip")
+        assertTrue(PeanutsShizukuFileHelper.exportArmsX2SaveToZip(srcDir, "MEMCARD_GAME_2", doubleDotZip))
+        assertTrue(ArmsX2SaveLayout.validateZipFile(doubleDotZip, "MEMCARD_GAME_2", isArmsX2 = true))
+        assertTrue(PeanutsShizukuFileHelper.importArmsX2SaveFromZip(dstDir, "MEMCARD_GAME_2", doubleDotZip))
+        assertEquals("double-dot-card", File(dstDir, "memcards/Game..2.ps2").readText())
+    }
+
+    @Test
+    fun importArmsX2Save_rejectsCrossTargetZipAndSubdirsInSaveStates() {
+        val filesDir = tempFolder.newFolder("armsx2_cross_target", "files")
+        val sstatesDir = File(filesDir, "sstates").apply { mkdirs() }
+        File(sstatesDir, "SCUS-97399 (11223344).00.p2s").writeText("gow-original")
+        File(sstatesDir, "SLES-50490 (AABBCCDD).00.p2s").writeText("ffx-original")
+
+        // ZIP dirigido a SCUS-97399 que intenta colar un archivo de SLES-50490
+        val crossZip = File(tempFolder.root, "cross_target.zip")
+        ZipOutputStream(FileOutputStream(crossZip)).use { zos ->
+            zos.putNextEntry(ZipEntry("SCUS-97399 (11223344).00.p2s"))
+            zos.write("gow-new".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("SLES-50490 (AABBCCDD).00.p2s"))
+            zos.write("ffx-hijacked".toByteArray())
+            zos.closeEntry()
+        }
+        assertFalse(ArmsX2SaveLayout.validateZipFile(crossZip, "SSTATE_SCUS-97399", isArmsX2 = true))
+        assertFalse(PeanutsShizukuFileHelper.importArmsX2SaveFromZip(filesDir, "SSTATE_SCUS-97399", crossZip))
+        assertEquals("gow-original", File(sstatesDir, "SCUS-97399 (11223344).00.p2s").readText())
+        assertEquals("ffx-original", File(sstatesDir, "SLES-50490 (AABBCCDD).00.p2s").readText())
+
+        // ZIP con subdirectorio dentro de sstates debe rechazarse
+        val subdirZip = File(tempFolder.root, "sstates_subdir.zip")
+        ZipOutputStream(FileOutputStream(subdirZip)).use { zos ->
+            zos.putNextEntry(ZipEntry("nested/SCUS-97399 (11223344).00.p2s"))
+            zos.write("nested".toByteArray())
+            zos.closeEntry()
+        }
+        assertFalse(ArmsX2SaveLayout.validateZipFile(subdirZip, "SSTATE_SCUS-97399", isArmsX2 = true))
+        assertFalse(PeanutsShizukuFileHelper.importArmsX2SaveFromZip(filesDir, "SSTATE_SCUS-97399", subdirZip))
+        assertEquals("gow-original", File(sstatesDir, "SCUS-97399 (11223344).00.p2s").readText())
+    }
+
+    @Test
+    fun resolveArmsX2Subdir_prefersDirectMemcardsOverNestedFilesSubdir() {
+        val customRoot = tempFolder.newFolder("armsx2_custom_root")
+        val directMemcards = File(customRoot, "memcards").apply { mkdirs() }
+        File(directMemcards, "Mcd001.ps2").writeText("direct-card")
+        val unrelatedNestedFiles = File(customRoot, "files/memcards").apply { mkdirs() }
+        File(unrelatedNestedFiles, "Mcd999.ps2").writeText("nested-card")
+
+        val scanned = PeanutsShizukuFileHelper.scanArmsX2Saves(customRoot)
+        assertEquals(listOf("MEMCARD_MCD001"), scanned.map { it.titleId })
     }
 
     @Test
@@ -191,6 +326,7 @@ class ArmsX2StorageTest {
             zos.closeEntry()
         }
 
+        assertFalse(ArmsX2SaveLayout.validateZipFile(zipSlip, "MEMCARD_MCD001", isArmsX2 = true))
         assertFalse(PeanutsShizukuFileHelper.importArmsX2SaveFromZip(filesDir, "MEMCARD_MCD001", zipSlip))
         assertFalse(File(filesDir, "evil.ps2").exists())
         assertEquals("precious-ps2-save", existingCard.readText())
@@ -198,6 +334,7 @@ class ArmsX2StorageTest {
         val corruptZip = File(tempFolder.root, "corrupt_ps2.zip").apply {
             writeBytes(ByteArray(64) { 0x55 })
         }
+        assertFalse(ArmsX2SaveLayout.validateZipFile(corruptZip, "MEMCARD_MCD001", isArmsX2 = true))
         assertFalse(PeanutsShizukuFileHelper.importArmsX2SaveFromZip(filesDir, "MEMCARD_MCD001", corruptZip))
         assertEquals("precious-ps2-save", existingCard.readText())
     }

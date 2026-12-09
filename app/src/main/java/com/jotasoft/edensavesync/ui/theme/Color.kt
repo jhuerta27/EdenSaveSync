@@ -16,7 +16,7 @@ val AccentAmber = Color(0xFFF59E0B)
 val EdenPurple = Color(0xFFA253FE)
 val ConsoleSwitchAccent = Color(0xFF38BDF8)
 val ConsoleSwitch2Accent = Color(0xFFFB7185)
-val ConsolePs2Accent = Color(0xFF60A5FA)
+val ConsolePs2Accent = Color(0xFF6366F1)
 val TextPrimary = Color(0xFFF8FAFC)
 val TextSecondary = Color(0xFF94A3B8)
 

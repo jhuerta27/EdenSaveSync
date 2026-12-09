@@ -47,6 +47,9 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
         private const val SYNC_FOLDER_NAME = "EdenSaveSync"
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000
+        private const val LARGE_TRANSFER_READ_TIMEOUT_MS = 120_000
+        internal const val MULTIPART_MAX_BYTES = 5L * 1024L * 1024L
+        private const val STREAM_BUFFER_SIZE = 64 * 1024
         private const val LIST_PAGE_SIZE = 1000
         private const val TRANSIENT_RETRY_DELAY_MS = 2_000L
         const val MAX_DUPLICATES_TRASHED_PER_PASS = 100
@@ -791,46 +794,105 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
             }
         }
 
+        val method = if (existingDriveFileId.isNullOrBlank()) "POST" else "PATCH"
+        val useResumable = zipFile.length() > MULTIPART_MAX_BYTES
         val boundary = "EdenSyncBoundary_$nowMs"
-        val targetUrl = if (existingDriveFileId.isNullOrBlank()) {
+        val multipartUrl = if (existingDriveFileId.isNullOrBlank()) {
             "$DRIVE_UPLOAD_URL?uploadType=multipart&fields=id,name,size,modifiedTime,appProperties"
         } else {
             "$DRIVE_UPLOAD_URL/$existingDriveFileId?uploadType=multipart&fields=id,name,size,modifiedTime,appProperties"
         }
+        val resumableInitUrl = if (existingDriveFileId.isNullOrBlank()) {
+            "$DRIVE_UPLOAD_URL?uploadType=resumable&fields=id,name,size,modifiedTime,appProperties"
+        } else {
+            "$DRIVE_UPLOAD_URL/$existingDriveFileId?uploadType=resumable&fields=id,name,size,modifiedTime,appProperties"
+        }
 
-        fun executeUpload(authToken: String): Pair<Int, String> {
+        fun executeMultipartUpload(authToken: String): Pair<Int, String> {
+            val metaPartBytes = buildString {
+                append("--").append(boundary).append("\r\n")
+                append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
+                append(metadata.toString()).append("\r\n")
+                append("--").append(boundary).append("\r\n")
+                append("Content-Type: application/zip\r\n\r\n")
+            }.toByteArray(Charsets.UTF_8)
+            val endPartBytes = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
+            val totalLength = metaPartBytes.size.toLong() + zipFile.length() + endPartBytes.size.toLong()
+
             val conn = openConnection(
-                url = targetUrl,
-                method = if (existingDriveFileId.isNullOrBlank()) "POST" else "PATCH",
+                url = multipartUrl,
+                method = method,
                 token = authToken,
-                contentType = "multipart/related; boundary=$boundary"
-            )
+                contentType = "multipart/related; boundary=$boundary",
+                readTimeoutMs = LARGE_TRANSFER_READ_TIMEOUT_MS
+            ).apply {
+                setFixedLengthStreamingMode(totalLength)
+            }
 
             BufferedOutputStream(conn.outputStream).use { out ->
-                val metaPart = buildString {
-                    append("--").append(boundary).append("\r\n")
-                    append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
-                    append(metadata.toString()).append("\r\n")
-                    append("--").append(boundary).append("\r\n")
-                    append("Content-Type: application/zip\r\n\r\n")
-                }
-                out.write(metaPart.toByteArray(Charsets.UTF_8))
-
+                out.write(metaPartBytes)
                 BufferedInputStream(FileInputStream(zipFile)).use { input ->
-                    val buffer = ByteArray(16 * 1024)
+                    val buffer = ByteArray(STREAM_BUFFER_SIZE)
                     var read: Int
                     while (input.read(buffer).also { read = it } != -1) {
                         out.write(buffer, 0, read)
                     }
                 }
-
-                out.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+                out.write(endPartBytes)
                 out.flush()
             }
 
             val resp = readResponse(conn)
             return conn.responseCode to resp
         }
+
+        fun executeResumableUpload(authToken: String): Pair<Int, String> {
+            val metadataBytes = metadata.toString().toByteArray(Charsets.UTF_8)
+            val initConn = openConnection(
+                url = resumableInitUrl,
+                method = method,
+                token = authToken,
+                contentType = "application/json; charset=UTF-8"
+            ).apply {
+                setRequestProperty("X-Upload-Content-Type", "application/zip")
+                setRequestProperty("X-Upload-Content-Length", zipFile.length().toString())
+                setFixedLengthStreamingMode(metadataBytes.size.toLong())
+            }
+            initConn.outputStream.use { it.write(metadataBytes) }
+            val initResp = readResponse(initConn)
+            val initCode = initConn.responseCode
+            if (initCode !in 200..299) {
+                return initCode to initResp
+            }
+            val sessionUri = initConn.getHeaderField("Location")
+                ?: initConn.getHeaderField("location")
+                ?: throw IllegalStateException("Google Drive no devolvió la URL de sesión resumible.")
+
+            val putConn = openConnection(
+                url = sessionUri,
+                method = "PUT",
+                token = authToken,
+                contentType = "application/zip",
+                readTimeoutMs = LARGE_TRANSFER_READ_TIMEOUT_MS
+            ).apply {
+                setFixedLengthStreamingMode(zipFile.length())
+            }
+            BufferedOutputStream(putConn.outputStream).use { out ->
+                BufferedInputStream(FileInputStream(zipFile)).use { input ->
+                    val buffer = ByteArray(STREAM_BUFFER_SIZE)
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        out.write(buffer, 0, read)
+                    }
+                }
+                out.flush()
+            }
+            val putResp = readResponse(putConn)
+            return putConn.responseCode to putResp
+        }
+
+        fun executeUpload(authToken: String): Pair<Int, String> =
+            if (useResumable) executeResumableUpload(authToken) else executeMultipartUpload(authToken)
 
         var (code, resp) = executeUpload(token)
         if (code == 401 && canAutoRefresh()) {
@@ -861,10 +923,20 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
     suspend fun downloadSaveZip(driveFileId: String, targetZipFile: File) = withContext(Dispatchers.IO) {
         var token = getValidAccessToken()
         val downloadUrl = "$DRIVE_FILES_URL/$driveFileId?alt=media"
-        var conn = openConnection(url = downloadUrl, method = "GET", token = token)
+        var conn = openConnection(
+            url = downloadUrl,
+            method = "GET",
+            token = token,
+            readTimeoutMs = LARGE_TRANSFER_READ_TIMEOUT_MS
+        )
         if (conn.responseCode == 401 && canAutoRefresh()) {
             token = getValidAccessToken(forceRefresh = true)
-            conn = openConnection(url = downloadUrl, method = "GET", token = token)
+            conn = openConnection(
+                url = downloadUrl,
+                method = "GET",
+                token = token,
+                readTimeoutMs = LARGE_TRANSFER_READ_TIMEOUT_MS
+            )
         }
 
         if (conn.responseCode !in 200..299) {
@@ -877,7 +949,7 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
 
         BufferedInputStream(conn.inputStream).use { input ->
             BufferedOutputStream(FileOutputStream(targetZipFile)).use { out ->
-                val buffer = ByteArray(16 * 1024)
+                val buffer = ByteArray(STREAM_BUFFER_SIZE)
                 var read: Int
                 while (input.read(buffer).also { read = it } != -1) {
                     out.write(buffer, 0, read)
@@ -891,12 +963,13 @@ class GoogleDriveSyncClient @Inject constructor(private val prefs: AppPreference
         url: String,
         method: String,
         token: String? = null,
-        contentType: String? = null
+        contentType: String? = null,
+        readTimeoutMs: Int = READ_TIMEOUT_MS
     ): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = CONNECT_TIMEOUT_MS
-        readTimeout = READ_TIMEOUT_MS
+        readTimeout = readTimeoutMs
         requestMethod = method
-        if (method == "POST" || method == "PATCH") {
+        if (method == "POST" || method == "PATCH" || method == "PUT") {
             doOutput = true
         }
         if (!token.isNullOrBlank()) {

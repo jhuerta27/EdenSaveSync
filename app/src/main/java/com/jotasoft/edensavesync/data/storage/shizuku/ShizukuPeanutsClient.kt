@@ -9,6 +9,7 @@ import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.RemoteException
 import com.jotasoft.edensavesync.R
+import com.jotasoft.edensavesync.data.storage.ArmsX2SaveLayout
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -192,7 +193,14 @@ class ShizukuPeanutsClient @Inject constructor(
         source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE,
         onBackupExported: (File) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
-        if (!srcZipFile.exists() || srcZipFile.length() <= MIN_VALID_ZIP_BYTES) return@withContext false
+        if (!ArmsX2SaveLayout.validateZipFile(
+                zipFile = srcZipFile,
+                titleId = titleId,
+                isArmsX2 = source == LocalSaveSource.ARMSX2
+            )
+        ) {
+            return@withContext false
+        }
         val savesPath = savesPathFor(source)
 
         // Crear respaldo previo si existía una partida en la carpeta destino

@@ -143,7 +143,7 @@
     <string name="dialog_banana_folder_option_b_button">Abrir carpeta saves o personalizada</string>
 
     <string name="dialog_armsx2_folder_title">Vincular ARMSX2 (PS2)</string>
-    <string name="dialog_armsx2_folder_intro">ARMSX2 guarda las tarjetas de memoria (memcards/) y los estados guardados rápidos (sstates/) de PlayStation 2 en:\nAndroid/data/come.nanodata.armsx2/files\n\nAmbos se detectan y sincronizan automáticamente en EdenSaveSync/PS2/.\n\n⚠️ Es necesario Shizuku para acceder a Android/data en móviles Android 11+ (como Samsung Galaxy), salvo si usas una carpeta personalizada de datos en ARMSX2.</string>
+    <string name="dialog_armsx2_folder_intro">ARMSX2 guarda las tarjetas de memoria (memcards/) y los estados guardados rápidos (sstates/) de PlayStation 2 en:\nAndroid/data/come.nanodata.armsx2/files\n\nAmbos se detectan y sincronizan automáticamente en EdenSaveSync/PS2/. Conviene mantener también guardados en tarjeta de memoria, ya que los estados (.p2s) ocupan más espacio y dependen de la versión de ARMSX2.\n\n⚠️ Es necesario Shizuku para acceder a Android/data en móviles Android 11+ (como Samsung Galaxy), salvo si usas una carpeta personalizada de datos en ARMSX2.</string>
     <string name="dialog_armsx2_folder_option_a_title">Opción A — Acceso con Shizuku (Recomendado para Android/data):</string>
     <string name="dialog_armsx2_folder_option_a_steps">1. Abre la app Shizuku e iníciala mediante Depuración inalámbrica.\n2. Pulsa el botón de abajo y acepta el permiso de Shizuku.\n3. La app accederá automáticamente tanto a memcards/ como a sstates/ de ARMSX2.</string>
     <string name="dialog_armsx2_folder_option_a_button">Conectar con Shizuku</string>
