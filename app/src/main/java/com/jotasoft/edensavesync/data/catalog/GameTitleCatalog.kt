@@ -11,6 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -19,6 +20,7 @@ object GameTitleCatalog {
 
     const val CATALOG_BASE_URL =
         "https://raw.githubusercontent.com/jhuerta27/EdenSaveSync/main/app/src/main/assets/catalogs"
+    private const val CATALOG_CACHE_DIR = "catalog_cache"
 
     private val titlesByConsole = ConcurrentHashMap<ConsolePlatform, Map<String, String>>()
     private val remoteFetchedThisSession = ConcurrentHashMap.newKeySet<ConsolePlatform>()
@@ -60,9 +62,18 @@ object GameTitleCatalog {
         targets.map { console ->
             async {
                 if (titlesByConsole[console].isNullOrEmpty()) {
+                    val cachedFromFile = readCachedCatalogFromDir(context.filesDir, console)
+                    val legacyCached = if (cachedFromFile == null) {
+                        prefs.getCachedCatalogJson(console)?.takeIf { it.isNotBlank() }?.also { legacy ->
+                            writeCachedCatalogToDir(context.filesDir, console, legacy)
+                            prefs.setCachedCatalogJson(console, null)
+                        }
+                    } else {
+                        null
+                    }
                     init(
                         context = context,
-                        cachedJson = prefs.getCachedCatalogJson(console),
+                        cachedJson = cachedFromFile ?: legacyCached,
                         console = console
                     )
                 }
@@ -70,15 +81,39 @@ object GameTitleCatalog {
                     runCatching {
                         val bundledCount = titlesByConsole[console]?.size ?: 0
                         fetchRemoteCatalog(console = console)?.let { (parsed, rawJson) ->
-                            // Evitar guardar catálogos masivos redundantes en SharedPreferences si no aportan entradas nuevas
+                            // Guardar la caché remota en archivos bajo filesDir en lugar de SharedPreferences
+                            // para evitar inflar el XML principal con catálogos grandes como ps2.json.
                             if (console != ConsolePlatform.PS2 || parsed.size > bundledCount) {
-                                prefs.setCachedCatalogJson(console, rawJson)
+                                writeCachedCatalogToDir(context.filesDir, console, rawJson)
+                                prefs.setCachedCatalogJson(console, null)
                             }
                         }
                     }
                 }
             }
         }.awaitAll()
+    }
+
+    internal fun catalogCacheFile(baseDir: File, console: ConsolePlatform): File =
+        File(File(baseDir, CATALOG_CACHE_DIR), "${console.storageKey}.json")
+
+    internal fun readCachedCatalogFromDir(baseDir: File, console: ConsolePlatform): String? =
+        runCatching {
+            val file = catalogCacheFile(baseDir, console)
+            if (file.isFile) file.readText(Charsets.UTF_8).takeIf { it.isNotBlank() } else null
+        }.getOrNull()
+
+    internal fun writeCachedCatalogToDir(baseDir: File, console: ConsolePlatform, rawJson: String) {
+        runCatching {
+            val target = catalogCacheFile(baseDir, console)
+            target.parentFile?.mkdirs()
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            tmp.writeText(rawJson, Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                target.writeText(rawJson, Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
     }
 
     fun loadFromAssets(

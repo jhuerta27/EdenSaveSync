@@ -3,14 +3,20 @@ package com.jotasoft.edensavesync
 import com.jotasoft.edensavesync.data.catalog.GameTitleCatalog
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class GameTitleCatalogTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Before
     fun setUp() {
@@ -208,5 +214,38 @@ class GameTitleCatalogTest {
                 ConsolePlatform.PS2
             )
         )
+    }
+
+    @Test
+    fun catalogFileCache_roundTripsJsonPerConsole() {
+        val baseDir = tempFolder.newFolder("catalog_files_dir")
+        val raw = """{"SCUS-97399":"God of War"}"""
+
+        assertNull(GameTitleCatalog.readCachedCatalogFromDir(baseDir, ConsolePlatform.PS2))
+        GameTitleCatalog.writeCachedCatalogToDir(baseDir, ConsolePlatform.PS2, raw)
+
+        assertEquals(raw, GameTitleCatalog.readCachedCatalogFromDir(baseDir, ConsolePlatform.PS2))
+        assertNull(GameTitleCatalog.readCachedCatalogFromDir(baseDir, ConsolePlatform.SWITCH))
+        assertTrue(GameTitleCatalog.catalogCacheFile(baseDir, ConsolePlatform.PS2).isFile)
+    }
+
+    @Test
+    fun bundledPs2Catalog_containsNoResidualYamlQuotesOrComments() {
+        val ps2CatalogFile = listOf(
+            File("src/main/assets/catalogs/ps2.json"),
+            File("app/src/main/assets/catalogs/ps2.json")
+        ).first { it.isFile }
+
+        val parsed = GameTitleCatalog.parseCatalogJson(ps2CatalogFile.readText(Charsets.UTF_8))
+        assertNotNull(parsed)
+        assertTrue(parsed!!.size > 12_000)
+
+        for ((serial, title) in parsed) {
+            assertFalse("Unexpected leading quote in $serial: $title", title.startsWith("\""))
+            assertFalse("Unexpected YAML comment in $serial: $title", title.contains("\" #"))
+        }
+        assertEquals("Zero - Shisei no Koe", parsed["SCAJ-20139"])
+        assertEquals("Champions - Return to Arms", parsed["SLES-53039"])
+        assertEquals("Guilty Gear XX #Reload", parsed["SCAJ-20033"])
     }
 }
