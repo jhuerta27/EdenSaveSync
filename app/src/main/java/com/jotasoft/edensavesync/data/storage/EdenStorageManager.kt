@@ -328,10 +328,22 @@ class EdenStorageManager @Inject constructor(
 
             for (part in normalized.split('/').filter { it.isNotEmpty() }) {
                 currentPath = if (currentPath.isEmpty()) part else "$currentPath/$part"
-                val nextDoc = dirCache[currentPath]
-                    ?: currentDoc.findFile(part)
-                    ?: currentDoc.createDirectory(part)
-                    ?: return null
+                val cached = dirCache[currentPath]
+                val nextDoc = if (cached != null) {
+                    cached
+                } else {
+                    val existing = currentDoc.findFile(part)
+                    if (existing != null) {
+                        if (!existing.isDirectory) {
+                            throw IllegalStateException(
+                                "Conflicto de ruta: ya existe un archivo llamado '$part' donde se esperaba una carpeta."
+                            )
+                        }
+                        existing
+                    } else {
+                        currentDoc.createDirectory(part) ?: return null
+                    }
+                }
                 dirCache[currentPath] = nextDoc
                 currentDoc = nextDoc
             }
@@ -752,6 +764,20 @@ class EdenStorageManager @Inject constructor(
             ArmsX2SaveLayout.SaveCategory.MEMCARD -> findArmsX2MemcardDocs(targetSubdir, normalizedTitleId)
             ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> findArmsX2SaveStateDocs(targetSubdir, normalizedTitleId)
         }
+        val replaceableLowerNames = existingToDelete.mapNotNull { it.name?.lowercase() }.toSet()
+        val existingByLowerName = targetSubdir.listFiles()
+            .mapNotNull { doc -> doc.name?.lowercase()?.let { it to doc } }
+            .toMap()
+        val incomingTopLevelNames = collectArmsX2ZipTopLevelNames(sourceZipFile, normalizedTitleId)
+        for (incomingName in incomingTopLevelNames) {
+            val lower = incomingName.lowercase()
+            val conflicting = existingByLowerName[lower]
+            if (conflicting != null && lower !in replaceableLowerNames) {
+                throw IllegalStateException(
+                    "Conflicto de ruta con '${conflicting.name}': ya existe otro formato de tarjeta/partida con el mismo nombre."
+                )
+            }
+        }
         val backupFile = if (existingToDelete.isNotEmpty()) {
             createLocalBackupIfPresent(treeUri, normalizedTitleId, LocalSaveSource.ARMSX2)
         } else {
@@ -794,10 +820,22 @@ class EdenStorageManager @Inject constructor(
             var currentDoc: DocumentFile = targetSubdir
             for (part in normalized.split('/').filter { it.isNotEmpty() }) {
                 currentPath = if (currentPath.isEmpty()) part else "$currentPath/$part"
-                val nextDoc = dirCache[currentPath]
-                    ?: currentDoc.findFile(part)
-                    ?: currentDoc.createDirectory(part)
-                    ?: return null
+                val cached = dirCache[currentPath]
+                val nextDoc = if (cached != null) {
+                    cached
+                } else {
+                    val existing = currentDoc.findFile(part)
+                    if (existing != null) {
+                        if (!existing.isDirectory) {
+                            throw IllegalStateException(
+                                "Conflicto de ruta: ya existe un archivo llamado '$part' donde se esperaba una carpeta."
+                            )
+                        }
+                        existing
+                    } else {
+                        currentDoc.createDirectory(part) ?: return null
+                    }
+                }
                 dirCache[currentPath] = nextDoc
                 currentDoc = nextDoc
             }
@@ -831,6 +869,13 @@ class EdenStorageManager @Inject constructor(
                                 "application/octet-stream"
                             }
 
+                            val existingConflict = parentDir.findFile(fileName)
+                            if (existingConflict != null && existingConflict.isDirectory) {
+                                throw IllegalStateException(
+                                    "Conflicto de ruta: ya existe una carpeta llamada '$fileName' donde se esperaba un archivo."
+                                )
+                            }
+
                             var targetDoc = parentDir.createFile(mimeType, fileName)
                                 ?: parentDir.createFile("application/octet-stream", fileName)
                                 ?: parentDir.findFile(fileName)
@@ -851,6 +896,29 @@ class EdenStorageManager @Inject constructor(
                                 out.flush()
                             } ?: throw IllegalStateException("No se pudo abrir el stream de escritura para $fileName")
                         }
+                    }
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+    }
+
+    private fun collectArmsX2ZipTopLevelNames(
+        sourceZipFile: File,
+        normalizedTitleId: String
+    ): Set<String> = buildSet {
+        ZipInputStream(BufferedInputStream(FileInputStream(sourceZipFile))).use { zis ->
+            var entry: ZipEntry? = zis.nextEntry
+            while (entry != null) {
+                val cleanPath = entry.name.trimStart('/', '\\').replace('\\', '/')
+                if (cleanPath.isNotEmpty() && ArmsX2SaveLayout.isSafeRelativeZipPath(cleanPath)) {
+                    val entryPath = ArmsX2SaveLayout.stripCategoryPrefixesFromZipEntry(cleanPath, normalizedTitleId)
+                    if (entryPath.isNotEmpty() &&
+                        ArmsX2SaveLayout.isValidZipEntryForTarget(entryPath, entry.isDirectory, normalizedTitleId)
+                    ) {
+                        val topLevel = entryPath.substringBefore('/').trim()
+                        if (topLevel.isNotEmpty()) add(topLevel)
                     }
                 }
                 zis.closeEntry()

@@ -479,6 +479,17 @@ internal object ShizukuFileHelper {
                 ArmsX2SaveLayout.SaveCategory.MEMCARD -> findArmsX2MemcardEntries(targetSubdir, normalized)
                 ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> findArmsX2SaveStateFiles(targetSubdir, normalized)
             }
+            val replaceableLowerNames = existingToReplace.mapTo(HashSet()) { it.name.lowercase() }
+            val existingByLowerName = targetSubdir.listFiles().orEmpty()
+                .associateBy { it.name.lowercase() }
+            for (stagedItem in stagedTopLevel) {
+                val lowerName = stagedItem.name.lowercase()
+                if (existingByLowerName[lowerName] != null && lowerName !in replaceableLowerNames) {
+                    // Evitar sobrescribir un archivo/carpeta perteneciente a otro titleId o formato
+                    // (p. ej. archivo `Mcd001.ps2` vs Folder Memory Card `Mcd001.ps2/`).
+                    return false
+                }
+            }
 
             if (existingToReplace.isNotEmpty()) {
                 val oldContainer = File(targetSubdir, ".edensync_old_${normalized}_$timestamp")
@@ -497,6 +508,10 @@ internal object ShizukuFileHelper {
 
             for (stagedItem in stagedTopLevel) {
                 val dest = File(targetSubdir, stagedItem.name)
+                if (dest.exists()) {
+                    rollbackArmsX2Import(targetSubdir, placedTargets, displacedBackupDir, displacedNames)
+                    return false
+                }
                 // Registrar antes de copiar para que cualquier copia parcial también se limpie en rollback
                 placedTargets.add(dest)
                 val moved = stagedItem.renameTo(dest) ||

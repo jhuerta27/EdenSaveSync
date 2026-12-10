@@ -239,6 +239,16 @@ internal object Ps2MemcardInspector {
             currentAlloc = nextAllocCluster(currentAlloc)
         }
 
+        if (entriesRead < 2) {
+            // Una tarjeta PS2 válida siempre contiene al menos `.` y `..`; si no se pudo leer
+            // el directorio raíz (imagen truncada o dañada), no ocultarla como si estuviera vacía.
+            return Ps2MemcardInspection(
+                isValidPs2Image = false,
+                isEmpty = false,
+                gameSerials = emptyList()
+            )
+        }
+
         return Ps2MemcardInspection(
             isValidPs2Image = true,
             isEmpty = saveEntryCount == 0,

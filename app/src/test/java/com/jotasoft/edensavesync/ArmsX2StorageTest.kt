@@ -565,4 +565,74 @@ class ArmsX2StorageTest {
 
         return image
     }
+
+    @Test
+    fun shizukuImport_abortsWithoutDataLossWhenFileAndFolderMemcardNamesCollide() {
+        val root = tempFolder.newFolder("armsx2_collision")
+        val memcardsDir = File(root, "memcards").apply { mkdirs() }
+        val originalFile = File(memcardsDir, "Mcd001.ps2").apply {
+            writeBytes(
+                buildSyntheticPs2Memcard(
+                    withEcc = true,
+                    entries = listOf(SyntheticDirEntry("BESCES-50971", exists = true))
+                )
+            )
+        }
+        val originalBytes = originalFile.readBytes()
+
+        // ZIP de una Folder Memory Card (MEMCARD_MCD001_DIR) con la misma ruta Mcd001.ps2/
+        val folderZip = tempFolder.newFile("folder_collision.zip")
+        ZipOutputStream(FileOutputStream(folderZip)).use { zos ->
+            zos.putNextEntry(ZipEntry("memcards/Mcd001.ps2/BASCUS-97399/save.bin"))
+            zos.write("folder-save".toByteArray())
+            zos.closeEntry()
+        }
+
+        val importedFolderOverFile = ShizukuFileHelper.importArmsX2SaveFromZip(
+            filesDir = root,
+            titleId = "MEMCARD_MCD001_DIR",
+            sourceZipFile = folderZip
+        )
+        assertFalse(importedFolderOverFile)
+        assertTrue(originalFile.isFile)
+        assertEquals(originalBytes.toList(), originalFile.readBytes().toList())
+
+        // Caso inverso: carpeta existente Mcd002.ps2/ y ZIP de archivo Mcd002.ps2 (MEMCARD_MCD002)
+        val originalFolder = File(memcardsDir, "Mcd002.ps2").apply { mkdirs() }
+        val innerFile = File(originalFolder, "BESLES-51133/data.bin").apply {
+            parentFile?.mkdirs()
+            writeText("existing-folder-data")
+        }
+        val fileZip = tempFolder.newFile("file_collision.zip")
+        ZipOutputStream(FileOutputStream(fileZip)).use { zos ->
+            zos.putNextEntry(ZipEntry("memcards/Mcd002.ps2"))
+            zos.write(originalBytes)
+            zos.closeEntry()
+        }
+
+        val importedFileOverFolder = ShizukuFileHelper.importArmsX2SaveFromZip(
+            filesDir = root,
+            titleId = "MEMCARD_MCD002",
+            sourceZipFile = fileZip
+        )
+        assertFalse(importedFileOverFolder)
+        assertTrue(originalFolder.isDirectory)
+        assertEquals("existing-folder-data", innerFile.readText())
+    }
+
+    @Test
+    fun ps2MemcardInspector_marksTruncatedCardWithUnreadableRootAsInvalidNotEmpty() {
+        val validCard = buildSyntheticPs2Memcard(
+            withEcc = true,
+            entries = listOf(SyntheticDirEntry("BESCES-50971", exists = true))
+        )
+        // Truncar tras el superbloque (antes del allocOffset donde empieza el directorio raíz)
+        val truncated = validCard.copyOf(2048)
+        val truncatedFile = tempFolder.newFile("truncated.ps2").apply { writeBytes(truncated) }
+
+        val inspection = Ps2MemcardInspector.inspectFile(truncatedFile)
+        assertFalse(inspection.isValidPs2Image)
+        assertFalse(inspection.isEmpty)
+        assertTrue(inspection.gameSerials.isEmpty())
+    }
 }
