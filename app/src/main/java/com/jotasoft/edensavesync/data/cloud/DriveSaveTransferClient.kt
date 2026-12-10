@@ -25,7 +25,83 @@ class DriveSaveTransferClient @Inject constructor(
 
     companion object {
         internal const val MULTIPART_MAX_BYTES = 5L * 1024L * 1024L
+        internal const val DRIVE_APP_PROPERTY_MAX_UTF8_BYTES = 124
+        private const val MAX_GAME_NAME_UTF8_BYTES = 110
+        private const val MAX_DEVICE_NAME_UTF8_BYTES = 100
+        private const val MAX_CONTAINED_TITLE_IDS_UTF8_BYTES = 96
         private const val UPLOAD_FIELDS = "id,name,size,modifiedTime,appProperties"
+
+        internal fun truncateToUtf8Bytes(value: String, maxBytes: Int): String {
+            if (maxBytes <= 0 || value.isEmpty()) return ""
+            if (value.toByteArray(Charsets.UTF_8).size <= maxBytes) return value
+
+            val result = StringBuilder()
+            var usedBytes = 0
+            var index = 0
+            while (index < value.length) {
+                val codePoint = value.codePointAt(index)
+                val charCount = Character.charCount(codePoint)
+                val cpBytes = when {
+                    codePoint <= 0x7F -> 1
+                    codePoint <= 0x7FF -> 2
+                    codePoint <= 0xFFFF -> 3
+                    else -> 4
+                }
+                if (usedBytes + cpBytes > maxBytes) break
+                result.appendCodePoint(codePoint)
+                usedBytes += cpBytes
+                index += charCount
+            }
+            return result.toString()
+        }
+
+        internal fun buildUploadMetadata(
+            localSave: LocalSaveGame,
+            titleId: String,
+            gameName: String,
+            deviceName: String,
+            nowMs: Long,
+            folderId: String,
+            existingDriveFileId: String?
+        ): JSONObject {
+            val appProps = JSONObject().apply {
+                put("titleId", titleId)
+                put("console", localSave.console.storageKey)
+                put("gameName", truncateToUtf8Bytes(gameName, MAX_GAME_NAME_UTF8_BYTES))
+                put("lastModifiedMs", localSave.lastModifiedMs.toString())
+                put("totalSizeBytes", localSave.totalSizeBytes.toString())
+                put("fileCount", localSave.fileCount.toString())
+                put("contentHash", localSave.contentHash)
+                put("sourceDeviceName", truncateToUtf8Bytes(deviceName, MAX_DEVICE_NAME_UTF8_BYTES))
+                put("uploadedAtMs", nowMs.toString())
+                if (localSave.containedTitleIds.isNotEmpty()) {
+                    val serialized = buildString {
+                        for (serial in localSave.containedTitleIds) {
+                            val candidate = if (isEmpty()) serial else "$this,$serial"
+                            if (candidate.toByteArray(Charsets.UTF_8).size > MAX_CONTAINED_TITLE_IDS_UTF8_BYTES) break
+                            if (isNotEmpty()) append(',')
+                            append(serial)
+                        }
+                    }
+                    if (serialized.isNotEmpty()) {
+                        put("containedTitleIds", serialized)
+                    } else if (!existingDriveFileId.isNullOrBlank()) {
+                        put("containedTitleIds", JSONObject.NULL)
+                    }
+                } else if (!existingDriveFileId.isNullOrBlank()) {
+                    put("containedTitleIds", JSONObject.NULL)
+                }
+            }
+
+            return JSONObject().apply {
+                put("name", "$titleId.zip")
+                put("mimeType", "application/zip")
+                put("appProperties", appProps)
+                if (existingDriveFileId.isNullOrBlank()) {
+                    put("parents", JSONArray().put(folderId))
+                }
+            }
+        }
     }
 
     suspend fun uploadSaveZip(
@@ -110,73 +186,35 @@ class DriveSaveTransferClient @Inject constructor(
             token = token,
             readTimeoutMs = DriveHttpClient.LARGE_TRANSFER_READ_TIMEOUT_MS
         )
-        if (conn.responseCode == 401 && authManager.canAutoRefresh()) {
-            token = authManager.getValidAccessToken(forceRefresh = true)
-            conn = httpClient.openConnection(
-                url = downloadUrl,
-                method = "GET",
-                token = token,
-                readTimeoutMs = DriveHttpClient.LARGE_TRANSFER_READ_TIMEOUT_MS
-            )
-        }
-
-        if (conn.responseCode !in 200..299) {
-            val err = httpClient.readResponse(conn)
-            throw IllegalStateException("Error descargando de Google Drive (${conn.responseCode}): $err")
-        }
-
-        targetZipFile.parentFile?.mkdirs()
-        if (targetZipFile.exists()) targetZipFile.delete()
-
-        BufferedInputStream(conn.inputStream).use { input ->
-            BufferedOutputStream(FileOutputStream(targetZipFile)).use { out ->
-                copyStream(input, out)
-                out.flush()
+        try {
+            if (conn.responseCode == 401 && authManager.canAutoRefresh()) {
+                runCatching { conn.errorStream?.close() }
+                runCatching { conn.disconnect() }
+                token = authManager.getValidAccessToken(forceRefresh = true)
+                conn = httpClient.openConnection(
+                    url = downloadUrl,
+                    method = "GET",
+                    token = token,
+                    readTimeoutMs = DriveHttpClient.LARGE_TRANSFER_READ_TIMEOUT_MS
+                )
             }
-        }
-    }
 
-    private fun buildUploadMetadata(
-        localSave: LocalSaveGame,
-        titleId: String,
-        gameName: String,
-        deviceName: String,
-        nowMs: Long,
-        folderId: String,
-        existingDriveFileId: String?
-    ): JSONObject {
-        val appProps = JSONObject().apply {
-            put("titleId", titleId)
-            put("console", localSave.console.storageKey)
-            put("gameName", gameName.take(80))
-            put("lastModifiedMs", localSave.lastModifiedMs.toString())
-            put("totalSizeBytes", localSave.totalSizeBytes.toString())
-            put("fileCount", localSave.fileCount.toString())
-            put("contentHash", localSave.contentHash)
-            put("sourceDeviceName", deviceName.take(50))
-            put("uploadedAtMs", nowMs.toString())
-            if (localSave.containedTitleIds.isNotEmpty()) {
-                val serialized = buildString {
-                    for (serial in localSave.containedTitleIds) {
-                        val candidate = if (isEmpty()) serial else "$this,$serial"
-                        if (candidate.length > 96) break
-                        if (isNotEmpty()) append(',')
-                        append(serial)
-                    }
-                }
-                if (serialized.isNotEmpty()) {
-                    put("containedTitleIds", serialized)
+            if (conn.responseCode !in 200..299) {
+                val err = httpClient.readResponse(conn)
+                throw IllegalStateException("Error descargando de Google Drive (${conn.responseCode}): $err")
+            }
+
+            targetZipFile.parentFile?.mkdirs()
+            if (targetZipFile.exists()) targetZipFile.delete()
+
+            BufferedInputStream(conn.inputStream).use { input ->
+                BufferedOutputStream(FileOutputStream(targetZipFile)).use { out ->
+                    copyStream(input, out)
+                    out.flush()
                 }
             }
-        }
-
-        return JSONObject().apply {
-            put("name", "$titleId.zip")
-            put("mimeType", "application/zip")
-            put("appProperties", appProps)
-            if (existingDriveFileId.isNullOrBlank()) {
-                put("parents", JSONArray().put(folderId))
-            }
+        } finally {
+            runCatching { conn.disconnect() }
         }
     }
 

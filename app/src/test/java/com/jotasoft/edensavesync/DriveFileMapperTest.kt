@@ -1,12 +1,19 @@
 package com.jotasoft.edensavesync
 
+import com.jotasoft.edensavesync.data.cloud.DriveSaveTransferClient
 import com.jotasoft.edensavesync.data.cloud.model.DriveFileMetadata
 import com.jotasoft.edensavesync.data.mapper.DriveFileMapper
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
+import com.jotasoft.edensavesync.domain.model.LocalSaveGame
+import com.jotasoft.edensavesync.domain.model.LocalSaveSource
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class DriveFileMapperTest {
 
@@ -92,5 +99,80 @@ class DriveFileMapperTest {
             appProperties = mapOf("titleId" to "SCUS-97399")
         )
         assertNull(DriveFileMapper.toRemoteSaveGame(unprefixedPs2, ConsolePlatform.PS2))
+    }
+
+    @Test
+    fun buildUploadMetadata_respectsGoogleDrive124ByteUtf8LimitForAllPs2CatalogTitlesAndPatchClearsContainedIds() {
+        val ps2CatalogFile = listOf(
+            File("src/main/assets/catalogs/ps2.json"),
+            File("app/src/main/assets/catalogs/ps2.json")
+        ).first { it.isFile }
+        val catalogJson = JSONObject(ps2CatalogFile.readText(Charsets.UTF_8))
+
+        val sampleSave = LocalSaveGame(
+            titleId = "SSTATE_SCAJ-20188",
+            userProfileId = "",
+            lastModifiedMs = 1_700_000_000_000L,
+            totalSizeBytes = 10_485_760L,
+            fileCount = 2,
+            contentHash = "0123456789abcdef",
+            source = LocalSaveSource.ARMSX2,
+            containedTitleIds = emptyList()
+        )
+
+        var checked = 0
+        catalogJson.keys().forEach { key ->
+            if (key.startsWith("_")) return@forEach
+            val baseName = catalogJson.getString(key)
+            for (suffix in listOf(" (Save States)", " (Memory Card)")) {
+                val meta = DriveSaveTransferClient.buildUploadMetadata(
+                    localSave = sampleSave,
+                    titleId = "SSTATE_$key",
+                    gameName = "$baseName$suffix",
+                    deviceName = "🎮".repeat(40),
+                    nowMs = 1_700_000_005_000L,
+                    folderId = "folder_ps2",
+                    existingDriveFileId = null
+                )
+                val appProps = meta.getJSONObject("appProperties")
+                appProps.keys().forEach { propKey ->
+                    val propValue = appProps.optString(propKey, "")
+                    val totalUtf8Bytes =
+                        propKey.toByteArray(Charsets.UTF_8).size + propValue.toByteArray(Charsets.UTF_8).size
+                    assertTrue(
+                        "appProperty '$propKey' for $key exceeded 124 UTF-8 bytes ($totalUtf8Bytes): $propValue",
+                        totalUtf8Bytes <= DriveSaveTransferClient.DRIVE_APP_PROPERTY_MAX_UTF8_BYTES
+                    )
+                }
+                checked++
+            }
+        }
+        assertTrue("Expected PS2 catalog entries to be validated", checked > 20_000)
+
+        // En POST con containedTitleIds vacío se omite la clave
+        val postMeta = DriveSaveTransferClient.buildUploadMetadata(
+            localSave = sampleSave,
+            titleId = "MEMCARD_MCD001",
+            gameName = "PS2 Memory Card (MCD001)",
+            deviceName = "Odin 2",
+            nowMs = 1_700_000_005_000L,
+            folderId = "folder_ps2",
+            existingDriveFileId = null
+        )
+        assertFalse(postMeta.getJSONObject("appProperties").has("containedTitleIds"))
+
+        // En PATCH con containedTitleIds vacío se envía JSONObject.NULL para borrar el valor antiguo en Drive
+        val patchMeta = DriveSaveTransferClient.buildUploadMetadata(
+            localSave = sampleSave,
+            titleId = "MEMCARD_MCD001",
+            gameName = "PS2 Memory Card (MCD001)",
+            deviceName = "Odin 2",
+            nowMs = 1_700_000_005_000L,
+            folderId = "",
+            existingDriveFileId = "existing_drive_id"
+        )
+        val patchAppProps = patchMeta.getJSONObject("appProperties")
+        assertTrue(patchAppProps.has("containedTitleIds"))
+        assertTrue(patchAppProps.isNull("containedTitleIds"))
     }
 }
