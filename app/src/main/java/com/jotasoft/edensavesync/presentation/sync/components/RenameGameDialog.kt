@@ -29,7 +29,8 @@ fun RenameGameDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit
 ) {
-    var customName by remember { mutableStateOf(item.displayName) }
+    val initialTitle = resolveLocalizedDisplayTitle(item)
+    var customName by remember(item.uniqueKey) { mutableStateOf(initialTitle) }
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         AlertDialog(
             onDismissRequest = onDismiss,

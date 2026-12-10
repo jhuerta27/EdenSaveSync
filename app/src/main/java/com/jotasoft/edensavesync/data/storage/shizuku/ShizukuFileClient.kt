@@ -9,6 +9,7 @@ import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.RemoteException
 import com.jotasoft.edensavesync.R
+import com.jotasoft.edensavesync.data.storage.ArmsX2SaveLayout
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -17,7 +18,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.io.File
@@ -34,7 +35,7 @@ enum class ShizukuStatus {
 }
 
 @Singleton
-class ShizukuPeanutsClient @Inject constructor(
+class ShizukuFileClient @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
 
@@ -44,6 +45,8 @@ class ShizukuPeanutsClient @Inject constructor(
         const val PEANUTS_SAVES_PATH = "/storage/emulated/0/Android/data/dev.nxnative.android.peanuts/files/saves"
         const val SHIZUKU_BANANA_URI = "shizuku://dev.bananative.android/files/saves"
         const val BANANA_SAVES_PATH = "/storage/emulated/0/Android/data/dev.bananative.android/files/saves"
+        const val SHIZUKU_ARMSX2_URI = "shizuku://come.nanodata.armsx2/files"
+        const val ARMSX2_FILES_PATH = "/storage/emulated/0/Android/data/come.nanodata.armsx2/files"
         private const val SHIZUKU_PERMISSION_REQUEST_CODE = 202612
         private const val SERVICE_BIND_TIMEOUT_MS = 10_000L
         private const val MIN_VALID_ZIP_BYTES = 22L
@@ -52,24 +55,28 @@ class ShizukuPeanutsClient @Inject constructor(
             uri?.scheme.equals("shizuku", ignoreCase = true)
 
         fun supportsShizuku(source: LocalSaveSource): Boolean =
-            source == LocalSaveSource.PEANUTS_NATIVE || source == LocalSaveSource.BANANA_NATIVE
+            source == LocalSaveSource.PEANUTS_NATIVE ||
+                source == LocalSaveSource.BANANA_NATIVE ||
+                source == LocalSaveSource.ARMSX2
 
         fun shizukuUriFor(source: LocalSaveSource): String = when (source) {
             LocalSaveSource.PEANUTS_NATIVE -> SHIZUKU_PEANUTS_URI
             LocalSaveSource.BANANA_NATIVE -> SHIZUKU_BANANA_URI
+            LocalSaveSource.ARMSX2 -> SHIZUKU_ARMSX2_URI
             LocalSaveSource.EDEN -> error("Eden no utiliza Shizuku")
         }
 
         fun savesPathFor(source: LocalSaveSource): String = when (source) {
             LocalSaveSource.PEANUTS_NATIVE -> PEANUTS_SAVES_PATH
             LocalSaveSource.BANANA_NATIVE -> BANANA_SAVES_PATH
+            LocalSaveSource.ARMSX2 -> ARMSX2_FILES_PATH
             LocalSaveSource.EDEN -> error("Eden no utiliza Shizuku")
         }
     }
 
     private val bindMutex = Mutex()
     @Volatile
-    private var cachedService: IPeanutsFileService? = null
+    private var cachedService: IShizukuFileService? = null
     @Volatile
     private var cachedConnection: ServiceConnection? = null
     @Volatile
@@ -129,8 +136,14 @@ class ShizukuPeanutsClient @Inject constructor(
         source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
     ): List<LocalSaveGame> = withContext(Dispatchers.IO) {
         val savesPath = savesPathFor(source)
-        val raw = withService { service -> service.scanSavesJson(savesPath) }
-        PeanutsShizukuFileHelper.fromJsonArray(raw, source)
+        val raw = withService { service ->
+            if (source == LocalSaveSource.ARMSX2) {
+                service.scanArmsX2SavesJson(savesPath)
+            } else {
+                service.scanSavesJson(savesPath)
+            }
+        }
+        ShizukuFileHelper.fromJsonArray(raw, source)
     }
 
     suspend fun scanSingleSave(
@@ -138,9 +151,14 @@ class ShizukuPeanutsClient @Inject constructor(
         source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
     ): LocalSaveGame? = withContext(Dispatchers.IO) {
         val savesPath = savesPathFor(source)
-        val raw = withService { service -> service.scanSingleSaveJson(savesPath, titleId) }
-            ?: return@withContext null
-        PeanutsShizukuFileHelper.fromJsonObject(JSONObject(raw), source)
+        val raw = withService { service ->
+            if (source == LocalSaveSource.ARMSX2) {
+                service.scanSingleArmsX2SaveJson(savesPath, titleId)
+            } else {
+                service.scanSingleSaveJson(savesPath, titleId)
+            }
+        } ?: return@withContext null
+        ShizukuFileHelper.fromJsonObject(JSONObject(raw), source)
     }
 
     suspend fun exportSaveToZip(
@@ -152,7 +170,11 @@ class ShizukuPeanutsClient @Inject constructor(
         val transferZip = createTransferZipFile("export_${source.name.lowercase()}_${titleId}_${System.currentTimeMillis()}.zip")
         try {
             val exported = withService { service ->
-                service.exportTitleSaveToZip(savesPath, titleId, transferZip.absolutePath)
+                if (source == LocalSaveSource.ARMSX2) {
+                    service.exportArmsX2SaveToZip(savesPath, titleId, transferZip.absolutePath)
+                } else {
+                    service.exportTitleSaveToZip(savesPath, titleId, transferZip.absolutePath)
+                }
             }
             if (!exported || !transferZip.exists() || transferZip.length() <= MIN_VALID_ZIP_BYTES) {
                 return@withContext false
@@ -171,7 +193,14 @@ class ShizukuPeanutsClient @Inject constructor(
         source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE,
         onBackupExported: (File) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
-        if (!srcZipFile.exists() || srcZipFile.length() <= MIN_VALID_ZIP_BYTES) return@withContext false
+        if (!ArmsX2SaveLayout.validateZipFile(
+                zipFile = srcZipFile,
+                titleId = titleId,
+                isArmsX2 = source == LocalSaveSource.ARMSX2
+            )
+        ) {
+            return@withContext false
+        }
         val savesPath = savesPathFor(source)
 
         // Crear respaldo previo si existía una partida en la carpeta destino
@@ -179,7 +208,11 @@ class ShizukuPeanutsClient @Inject constructor(
         try {
             val hadExisting = runCatching {
                 withService { service ->
-                    service.exportTitleSaveToZip(savesPath, titleId, backupTransferZip.absolutePath)
+                    if (source == LocalSaveSource.ARMSX2) {
+                        service.exportArmsX2SaveToZip(savesPath, titleId, backupTransferZip.absolutePath)
+                    } else {
+                        service.exportTitleSaveToZip(savesPath, titleId, backupTransferZip.absolutePath)
+                    }
                 }
             }.getOrDefault(false)
             if (hadExisting && backupTransferZip.exists() && backupTransferZip.length() > MIN_VALID_ZIP_BYTES) {
@@ -193,7 +226,11 @@ class ShizukuPeanutsClient @Inject constructor(
         try {
             srcZipFile.copyTo(importTransferZip, overwrite = true)
             withService { service ->
-                service.importTitleSaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
+                if (source == LocalSaveSource.ARMSX2) {
+                    service.importArmsX2SaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
+                } else {
+                    service.importTitleSaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
+                }
             }
         } finally {
             if (importTransferZip.exists()) importTransferZip.delete()
@@ -208,7 +245,7 @@ class ShizukuPeanutsClient @Inject constructor(
         return File(transferDir, fileName)
     }
 
-    private suspend fun <T> withService(block: (IPeanutsFileService) -> T): T =
+    private suspend fun <T> withService(block: (IShizukuFileService) -> T): T =
         try {
             block(getOrBindService())
         } catch (e: RemoteException) {
@@ -231,7 +268,7 @@ class ShizukuPeanutsClient @Inject constructor(
         }
     }
 
-    private suspend fun getOrBindService(): IPeanutsFileService = bindMutex.withLock {
+    private suspend fun getOrBindService(): IShizukuFileService = bindMutex.withLock {
         val existing = cachedService
         if (existing != null && existing.asBinder().isBinderAlive) {
             return@withLock existing
@@ -248,14 +285,14 @@ class ShizukuPeanutsClient @Inject constructor(
         }
 
         val args = Shizuku.UserServiceArgs(
-            ComponentName(context.packageName, PeanutsShizukuService::class.java.name)
+            ComponentName(context.packageName, ShizukuFileService::class.java.name)
         )
             .daemon(false)
-            .processNameSuffix("peanuts_shizuku")
+            .processNameSuffix("shizuku_files")
             .debuggable(false)
-            .version(2)
+            .version(4)
 
-        withTimeout(SERVICE_BIND_TIMEOUT_MS) {
+        withTimeoutOrNull(SERVICE_BIND_TIMEOUT_MS) {
             suspendCancellableCoroutine { cont ->
                 val connection = object : ServiceConnection {
                     override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -264,7 +301,7 @@ class ShizukuPeanutsClient @Inject constructor(
                             return
                         }
                         if (binder != null && binder.pingBinder()) {
-                            val iface = IPeanutsFileService.Stub.asInterface(binder)
+                            val iface = IShizukuFileService.Stub.asInterface(binder)
                             cachedService = iface
                             cachedConnection = this
                             cachedArgs = args
@@ -290,6 +327,6 @@ class ShizukuPeanutsClient @Inject constructor(
                 }
                 Shizuku.bindUserService(args, connection)
             }
-        }
+        } ?: throw IllegalStateException(context.getString(R.string.msg_shizuku_bind_failed))
     }
 }

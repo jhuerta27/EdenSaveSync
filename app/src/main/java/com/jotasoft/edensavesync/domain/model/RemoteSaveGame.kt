@@ -10,5 +10,6 @@ data class RemoteSaveGame(
     val contentHash: String,
     val sourceDeviceName: String,
     val uploadedAtMs: Long,
-    val console: ConsolePlatform = ConsolePlatform.SWITCH
+    val console: ConsolePlatform = ConsolePlatform.SWITCH,
+    val containedTitleIds: List<String> = emptyList()
 )

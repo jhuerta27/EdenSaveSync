@@ -1,0 +1,31 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Iconic angular PS2 monogram -->
+    <!-- P -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:pathData="M2.2,17.2 L2.2,6.8 L7.0,6.8 L7.0,11.8 L2.2,11.8" />
+    <!-- S -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:pathData="M14.6,6.8 L9.6,6.8 L9.6,11.8 L14.6,11.8 L14.6,17.2 L9.6,17.2" />
+    <!-- 2 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:pathData="M17.2,6.8 L21.8,6.8 L21.8,11.8 L17.2,11.8 L17.2,17.2 L21.8,17.2" />
+</vector>

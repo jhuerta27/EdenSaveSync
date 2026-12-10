@@ -2,6 +2,7 @@ package com.jotasoft.edensavesync.data.catalog
 
 import android.content.Context
 import com.jotasoft.edensavesync.data.storage.AppPreferences
+import com.jotasoft.edensavesync.data.storage.ArmsX2SaveLayout
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -10,14 +11,16 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
-object SwitchTitleCatalog {
+object GameTitleCatalog {
 
     const val CATALOG_BASE_URL =
         "https://raw.githubusercontent.com/jhuerta27/EdenSaveSync/main/app/src/main/assets/catalogs"
+    private const val CATALOG_CACHE_DIR = "catalog_cache"
 
     private val titlesByConsole = ConcurrentHashMap<ConsolePlatform, Map<String, String>>()
     private val remoteFetchedThisSession = ConcurrentHashMap.newKeySet<ConsolePlatform>()
@@ -59,21 +62,58 @@ object SwitchTitleCatalog {
         targets.map { console ->
             async {
                 if (titlesByConsole[console].isNullOrEmpty()) {
+                    val cachedFromFile = readCachedCatalogFromDir(context.filesDir, console)
+                    val legacyCached = if (cachedFromFile == null) {
+                        prefs.getCachedCatalogJson(console)?.takeIf { it.isNotBlank() }?.also { legacy ->
+                            writeCachedCatalogToDir(context.filesDir, console, legacy)
+                            prefs.setCachedCatalogJson(console, null)
+                        }
+                    } else {
+                        null
+                    }
                     init(
                         context = context,
-                        cachedJson = prefs.getCachedCatalogJson(console),
+                        cachedJson = cachedFromFile ?: legacyCached,
                         console = console
                     )
                 }
                 if (remoteFetchedThisSession.add(console)) {
                     runCatching {
-                        fetchRemoteCatalog(console = console)?.let { (_, rawJson) ->
-                            prefs.setCachedCatalogJson(console, rawJson)
+                        val bundledCount = titlesByConsole[console]?.size ?: 0
+                        fetchRemoteCatalog(console = console)?.let { (parsed, rawJson) ->
+                            // Guardar la caché remota en archivos bajo filesDir en lugar de SharedPreferences
+                            // para evitar inflar el XML principal con catálogos grandes como ps2.json.
+                            if (console != ConsolePlatform.PS2 || parsed.size > bundledCount) {
+                                writeCachedCatalogToDir(context.filesDir, console, rawJson)
+                                prefs.setCachedCatalogJson(console, null)
+                            }
                         }
                     }
                 }
             }
         }.awaitAll()
+    }
+
+    internal fun catalogCacheFile(baseDir: File, console: ConsolePlatform): File =
+        File(File(baseDir, CATALOG_CACHE_DIR), "${console.storageKey}.json")
+
+    internal fun readCachedCatalogFromDir(baseDir: File, console: ConsolePlatform): String? =
+        runCatching {
+            val file = catalogCacheFile(baseDir, console)
+            if (file.isFile) file.readText(Charsets.UTF_8).takeIf { it.isNotBlank() } else null
+        }.getOrNull()
+
+    internal fun writeCachedCatalogToDir(baseDir: File, console: ConsolePlatform, rawJson: String) {
+        runCatching {
+            val target = catalogCacheFile(baseDir, console)
+            target.parentFile?.mkdirs()
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            tmp.writeText(rawJson, Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                target.writeText(rawJson, Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
     }
 
     fun loadFromAssets(
@@ -149,7 +189,21 @@ object SwitchTitleCatalog {
     fun resolveTitle(
         titleId: String,
         console: ConsolePlatform = ConsolePlatform.SWITCH
-    ): String? = titlesByConsole[console]?.get(titleId.uppercase())
+    ): String? {
+        val normalized = titleId.uppercase()
+        val catalog = titlesByConsole[console] ?: return null
+        catalog[normalized]?.let { return it }
+        if (console == ConsolePlatform.PS2) {
+            val catalogKey = ArmsX2SaveLayout.extractCatalogSerial(normalized)
+            val baseTitle = catalog[catalogKey] ?: return null
+            return when (ArmsX2SaveLayout.categoryOf(normalized)) {
+                ArmsX2SaveLayout.SaveCategory.MEMCARD -> "$baseTitle (Memory Card)"
+                ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> "$baseTitle (Save States)"
+                null -> baseTitle
+            }
+        }
+        return null
+    }
 
     fun resolveName(
         titleId: String,
@@ -159,10 +213,18 @@ object SwitchTitleCatalog {
         val normalized = titleId.uppercase()
         val key = AppPreferences.recordKey(console, normalized)
         return customNames[key]?.takeIf { it.isNotBlank() }
-            ?: titlesByConsole[console]?.get(normalized)
+            ?: resolveTitle(normalized, console)
             ?: when (console) {
                 ConsolePlatform.SWITCH -> "Switch Game ($normalized)"
                 ConsolePlatform.SWITCH_2 -> "Switch 2 Game ($normalized)"
+                ConsolePlatform.PS2 -> {
+                    val innerKey = ArmsX2SaveLayout.extractInnerKey(normalized)
+                    when (ArmsX2SaveLayout.categoryOf(normalized)) {
+                        ArmsX2SaveLayout.SaveCategory.MEMCARD -> "PS2 Memory Card ($innerKey)"
+                        ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> "PS2 Save States ($innerKey)"
+                        null -> "PS2 Save ($normalized)"
+                    }
+                }
             }
     }
 }

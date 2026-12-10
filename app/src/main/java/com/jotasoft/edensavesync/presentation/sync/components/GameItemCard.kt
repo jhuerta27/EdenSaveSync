@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jotasoft.edensavesync.R
+import com.jotasoft.edensavesync.data.catalog.GameTitleCatalog
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
 import com.jotasoft.edensavesync.domain.model.SyncRecommendation
@@ -77,22 +78,7 @@ fun GameItemCard(
         SyncRecommendation.IN_SYNC -> AccentGreen to R.string.badge_in_sync
     }
 
-    val displayTitle = when {
-        item.displayName.startsWith("Switch 2 Game (") ||
-            item.displayName.startsWith("Juego de Switch 2 (") ->
-            stringResource(R.string.switch2_game_fallback, item.titleId)
-        item.displayName.startsWith("Switch Game (") ||
-            item.displayName.startsWith("Juego de Switch (") ->
-            stringResource(
-                if (item.console == ConsolePlatform.SWITCH_2) {
-                    R.string.switch2_game_fallback
-                } else {
-                    R.string.switch_game_fallback
-                },
-                item.titleId
-            )
-        else -> item.displayName
-    }
+    val displayTitle = resolveLocalizedDisplayTitle(item)
 
     val consoleAccent = item.console.accentColor()
 
@@ -198,6 +184,35 @@ fun GameItemCard(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+
+            if (item.console == ConsolePlatform.PS2 && item.containedTitleIds.isNotEmpty()) {
+                val resolvedTitles = item.containedTitleIds
+                    .map { serial -> GameTitleCatalog.resolveTitle(serial, ConsolePlatform.PS2) ?: serial }
+                    .distinct()
+                val shownTitles = resolvedTitles.take(3).joinToString(" · ")
+                val remaining = (resolvedTitles.size - 3).coerceAtLeast(0)
+                val summaryText = if (remaining > 0) {
+                    stringResource(R.string.ps2_memcard_contains_more, shownTitles, remaining)
+                } else {
+                    stringResource(R.string.ps2_memcard_contains, shownTitles)
+                }
+                Surface(
+                    color = consoleAccent.copy(alpha = 0.10f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, consoleAccent.copy(alpha = 0.30f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = summaryText,
+                        color = TextPrimary.copy(alpha = 0.9f),
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

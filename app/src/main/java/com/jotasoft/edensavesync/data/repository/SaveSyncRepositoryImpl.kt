@@ -1,7 +1,7 @@
 package com.jotasoft.edensavesync.data.repository
 
 import android.content.Context
-import com.jotasoft.edensavesync.data.catalog.SwitchTitleCatalog
+import com.jotasoft.edensavesync.data.catalog.GameTitleCatalog
 import com.jotasoft.edensavesync.data.scheduler.ScheduledSyncScheduler
 import com.jotasoft.edensavesync.data.storage.AppPreferences
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
@@ -41,7 +41,7 @@ class SaveSyncRepositoryImpl @Inject constructor(
     private suspend fun scanGamesWithDuplicates(): ScanForSyncResult = coroutineScope {
         val configuredConsoles = storageRepo.getConfiguredConsoles()
         val remoteConsolesToScan = configuredConsoles.ifEmpty { ConsolePlatform.entries.toSet() }
-        val catalogJob = async { SwitchTitleCatalog.ensureLoaded(context, prefs, remoteConsolesToScan) }
+        val catalogJob = async { GameTitleCatalog.ensureLoaded(context, prefs, remoteConsolesToScan) }
         val localDeferred = async {
             if (storageRepo.isFolderConfigured()) {
                 storageRepo.scanLocalSaves()
@@ -360,6 +360,7 @@ internal object SaveSyncOperations {
             val recordKey = AppPreferences.recordKey(item.console, item.titleId)
             if (remote.gameName.isNotBlank() &&
                 !SaveReconciler.isFallbackGameName(remote.gameName) &&
+                GameTitleCatalog.resolveTitle(item.titleId, item.console) == null &&
                 getCustomGameNames()[recordKey].isNullOrBlank()
             ) {
                 setCustomGameName(item.titleId, remote.gameName)

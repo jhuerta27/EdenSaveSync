@@ -70,6 +70,12 @@ class AppPreferences @Inject constructor(
             prefs.edit { putString("banana_tree_uri", value?.toString()) }
         }
 
+    var armsX2TreeUri: Uri?
+        get() = prefs.getString("armsx2_tree_uri", null)?.toUri()
+        set(value) {
+            prefs.edit { putString("armsx2_tree_uri", value?.toString()) }
+        }
+
     var deviceName: String
         get() = prefs.getString("device_name", null)
             ?.takeIf { it.isNotBlank() }

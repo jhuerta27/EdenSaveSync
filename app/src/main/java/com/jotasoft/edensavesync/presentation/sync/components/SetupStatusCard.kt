@@ -153,7 +153,7 @@ fun SetupStatusCard(
                 )
             }
 
-            // Plataformas desplegables con logo propio (Switch, Switch 2, y futuras PS2, PS1, PSP...)
+            // Plataformas desplegables con logo propio (PS2, Switch, Switch 2...)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ConsolePlatform.entries.forEach { console ->
                     ConsoleAccordionSection(

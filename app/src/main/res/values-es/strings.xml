@@ -46,6 +46,7 @@
     <!-- Consoles & Sources -->
     <string name="console_name_switch">Switch</string>
     <string name="console_name_switch_2">Switch 2</string>
+    <string name="console_name_ps2">PS2</string>
     <string name="filter_console_all">Todas (%1$d)</string>
     <string name="filter_console_item">%1$s (%2$d)</string>
 
@@ -75,7 +76,7 @@
     <string name="hero_title_changes_ready">Cambios listos para sincronizar</string>
     <string name="hero_title_up_to_date">Todas tus partidas están al día</string>
     <string name="hero_title_ready_scan">Listo para escanear tus partidas</string>
-    <string name="hero_subtitle_not_ready">Vincula al menos una carpeta local (Switch o Switch 2) y tu cuenta de Google Drive.</string>
+    <string name="hero_subtitle_not_ready">Vincula al menos una carpeta local (Switch, Switch 2 o PS2) y tu cuenta de Google Drive.</string>
     <string name="hero_subtitle_changes">%1$d para subir a la nube • %2$d para descargar a este dispositivo</string>
     <string name="hero_subtitle_up_to_date">Tus dispositivos tienen la partida más reciente de cada juego.</string>
     <string name="hero_button_sync_changes">Sincronizar ahora (%1$d ⬆️ / %2$d ⬇️)</string>
@@ -87,7 +88,7 @@
     <string name="empty_saves_title_has_folder">No se encontraron partidas guardadas todavía</string>
     <string name="empty_saves_title_no_folder">Vincula al menos una carpeta de guardados</string>
     <string name="empty_saves_desc_has_folder">Asegúrate de haber seleccionado la carpeta correcta de tus emuladores, o conecta Google Drive para descargar tus partidas desde otro dispositivo.</string>
-    <string name="empty_saves_desc_no_folder">Vincula tus carpetas locales de Switch (Eden, Peanuts Native) o Switch 2 (Banana Native) para sincronizar entre tus dispositivos Android.</string>
+    <string name="empty_saves_desc_no_folder">Vincula tus carpetas locales de Switch (Eden, Peanuts Native), Switch 2 (Banana Native) o PS2 (ARMSX2) para sincronizar entre tus dispositivos Android.</string>
     <string name="empty_saves_button_manage">Configurar carpetas locales</string>
     <string name="empty_saves_button">Vincular Eden</string>
     <string name="empty_saves_button_peanuts">Vincular Peanuts Native</string>
@@ -108,6 +109,7 @@
     <string name="source_label_eden">Eden</string>
     <string name="source_label_peanuts">Peanuts Native</string>
     <string name="source_label_banana">Banana Native</string>
+    <string name="source_label_armsx2">ARMSX2</string>
     <string name="game_card_action_upload">Subir</string>
     <string name="game_card_action_download">Descargar</string>
     <string name="game_card_action_restore_backup">Restaurar backup (%1$d)</string>
@@ -139,6 +141,15 @@
     <string name="dialog_banana_folder_option_b_title">Opción B — Selector SAF directo (Consolas Android o carpeta personalizada):</string>
     <string name="dialog_banana_folder_option_b_desc">Solo si tu dispositivo permite abrir Android/data sin restricciones o si usas una carpeta personalizada.</string>
     <string name="dialog_banana_folder_option_b_button">Abrir carpeta saves o personalizada</string>
+
+    <string name="dialog_armsx2_folder_title">Vincular ARMSX2 (PS2)</string>
+    <string name="dialog_armsx2_folder_intro">ARMSX2 guarda las tarjetas de memoria (memcards/) y los estados guardados rápidos (sstates/) de PlayStation 2 en:\nAndroid/data/come.nanodata.armsx2/files\n\nAmbos se detectan y sincronizan automáticamente en EdenSaveSync/PS2/. Conviene mantener también guardados en tarjeta de memoria, ya que los estados (.p2s) ocupan más espacio y dependen de la versión de ARMSX2.\n\n⚠️ Es necesario Shizuku para acceder a Android/data en móviles Android 11+ (como Samsung Galaxy), salvo si usas una carpeta personalizada de datos en ARMSX2.</string>
+    <string name="dialog_armsx2_folder_option_a_title">Opción A — Acceso con Shizuku (Recomendado para Android/data):</string>
+    <string name="dialog_armsx2_folder_option_a_steps">1. Abre la app Shizuku e iníciala mediante Depuración inalámbrica.\n2. Pulsa el botón de abajo y acepta el permiso de Shizuku.\n3. La app accederá automáticamente tanto a memcards/ como a sstates/ de ARMSX2.</string>
+    <string name="dialog_armsx2_folder_option_a_button">Conectar con Shizuku</string>
+    <string name="dialog_armsx2_folder_option_b_title">Opción B — Selector SAF directo (Consolas Android o carpeta personalizada):</string>
+    <string name="dialog_armsx2_folder_option_b_desc">Selecciona la carpeta de datos de ARMSX2 (la carpeta que contiene memcards y sstates) o Android/data/come.nanodata.armsx2/files.</string>
+    <string name="dialog_armsx2_folder_option_b_button">Abrir carpeta files de ARMSX2 o personalizada</string>
     <string name="dialog_folder_unlink_button">Desvincular esta carpeta</string>
 
     <!-- Drive Config Dialog -->
@@ -155,6 +166,13 @@
     <string name="time_unknown">Desconocida</string>
     <string name="switch_game_fallback">Juego de Switch (%1$s)</string>
     <string name="switch2_game_fallback">Juego de Switch 2 (%1$s)</string>
+    <string name="ps2_game_fallback">Partida de PS2 (%1$s)</string>
+    <string name="ps2_memcard_fallback">Tarjeta de memoria (%1$s)</string>
+    <string name="ps2_sstate_fallback">Estados guardados (%1$s)</string>
+    <string name="ps2_memcard_named">%1$s (Tarjeta de memoria)</string>
+    <string name="ps2_sstates_named">%1$s (Estados guardados)</string>
+    <string name="ps2_memcard_contains">Juegos: %1$s</string>
+    <string name="ps2_memcard_contains_more">Juegos: %1$s (+%2$d más)</string>
     <string name="bytes_b">%1$d B</string>
     <string name="bytes_kb">%1$.1f KB</string>
     <string name="bytes_mb">%1$.2f MB</string>
@@ -163,9 +181,11 @@
     <string name="msg_folder_linked">Carpeta de Eden vinculada correctamente.</string>
     <string name="msg_peanuts_folder_linked">Carpeta de Peanuts Native vinculada correctamente.</string>
     <string name="msg_banana_folder_linked">Carpeta de Banana Native vinculada correctamente.</string>
+    <string name="msg_armsx2_folder_linked">Carpeta de ARMSX2 vinculada correctamente.</string>
     <string name="msg_folder_unlinked">Carpeta de Eden desvinculada.</string>
     <string name="msg_peanuts_folder_unlinked">Carpeta de Peanuts Native desvinculada.</string>
     <string name="msg_banana_folder_unlinked">Carpeta de Banana Native desvinculada.</string>
+    <string name="msg_armsx2_folder_unlinked">Carpeta de ARMSX2 desvinculada.</string>
     <string name="msg_shizuku_not_installed">Es necesario instalar la app Shizuku para acceder a esta carpeta en este dispositivo.</string>
     <string name="msg_shizuku_not_running">Shizuku no está iniciado. Abre la app Shizuku, actívala (Depuración inalámbrica) y vuelve a intentarlo.</string>
     <string name="msg_shizuku_permission_denied">Permiso de Shizuku denegado. Es necesario autorizarlo para acceder a las partidas guardadas.</string>
