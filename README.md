@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jhuerta27/EdenSaveSync/releases"><img src="https://img.shields.io/badge/version-v1.0.5-blue.svg" alt="Version"></a>
+  <a href="https://github.com/jhuerta27/EdenSaveSync/releases"><img src="https://img.shields.io/badge/version-v1.0.6-blue.svg" alt="Version"></a>
   <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg?logo=android&logoColor=white" alt="Android 8.0+"></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-Android-7F52FF.svg?logo=kotlin&logoColor=white" alt="Kotlin"></a>
   <a href="https://developer.android.com/compose"><img src="https://img.shields.io/badge/Jetpack-Compose-4285F4.svg?logo=jetpackcompose&logoColor=white" alt="Jetpack Compose"></a>
