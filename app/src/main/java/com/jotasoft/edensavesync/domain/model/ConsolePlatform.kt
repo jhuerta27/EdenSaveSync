@@ -4,9 +4,17 @@ enum class ConsolePlatform(
     val driveFolderName: String,
     val storageKey: String
 ) {
+    PS1(
+        driveFolderName = "PS1",
+        storageKey = "ps1"
+    ),
     PS2(
         driveFolderName = "PS2",
         storageKey = "ps2"
+    ),
+    PS3(
+        driveFolderName = "PS3",
+        storageKey = "ps3"
     ),
     SWITCH(
         driveFolderName = "Switch",

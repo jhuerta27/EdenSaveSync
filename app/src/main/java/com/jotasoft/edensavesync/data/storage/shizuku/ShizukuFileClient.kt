@@ -9,7 +9,10 @@ import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.RemoteException
 import com.jotasoft.edensavesync.R
+import com.jotasoft.edensavesync.data.storage.ArmsX1SaveLayout
 import com.jotasoft.edensavesync.data.storage.ArmsX2SaveLayout
+import com.jotasoft.edensavesync.data.storage.ArmsX3SaveLayout
+import com.jotasoft.edensavesync.data.storage.EdenStorageManager
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -47,8 +50,14 @@ class ShizukuFileClient @Inject constructor(
         const val BANANA_SAVES_PATH = "/storage/emulated/0/Android/data/dev.bananative.android/files/saves"
         const val SHIZUKU_ASTERWAKE_URI = "shizuku://dev.asterwake.android/files/saves"
         const val ASTERWAKE_SAVES_PATH = "/storage/emulated/0/Android/data/dev.asterwake.android/files/saves"
+        const val SHIZUKU_ARMSX1_URI = "shizuku://com.nanodata.armsx/files"
+        const val ARMSX1_FILES_PATH = "/storage/emulated/0/Android/data/com.nanodata.armsx/files"
         const val SHIZUKU_ARMSX2_URI = "shizuku://come.nanodata.armsx2/files"
         const val ARMSX2_FILES_PATH = "/storage/emulated/0/Android/data/come.nanodata.armsx2/files"
+        const val SHIZUKU_ARMSX3_URI = "shizuku://com.armsx3/files"
+        const val ARMSX3_FILES_PATH = "/storage/emulated/0/Android/data/com.armsx3/files"
+        const val SHIZUKU_ARMSX3_PLAY_URI = "shizuku://com.armsx3.play/files"
+        const val ARMSX3_PLAY_FILES_PATH = "/storage/emulated/0/Android/data/com.armsx3.play/files"
         private const val SHIZUKU_PERMISSION_REQUEST_CODE = 202612
         private const val SERVICE_BIND_TIMEOUT_MS = 10_000L
         private const val MIN_VALID_ZIP_BYTES = 22L
@@ -60,23 +69,45 @@ class ShizukuFileClient @Inject constructor(
             source == LocalSaveSource.PEANUTS_NATIVE ||
                 source == LocalSaveSource.BANANA_NATIVE ||
                 source == LocalSaveSource.ASTERWAKE ||
-                source == LocalSaveSource.ARMSX2
+                source == LocalSaveSource.ARMSX1 ||
+                source == LocalSaveSource.ARMSX2 ||
+                source == LocalSaveSource.ARMSX3
 
         fun shizukuUriFor(source: LocalSaveSource): String = when (source) {
             LocalSaveSource.PEANUTS_NATIVE -> SHIZUKU_PEANUTS_URI
             LocalSaveSource.BANANA_NATIVE -> SHIZUKU_BANANA_URI
             LocalSaveSource.ASTERWAKE -> SHIZUKU_ASTERWAKE_URI
+            LocalSaveSource.ARMSX1 -> SHIZUKU_ARMSX1_URI
             LocalSaveSource.ARMSX2 -> SHIZUKU_ARMSX2_URI
+            LocalSaveSource.ARMSX3 -> SHIZUKU_ARMSX3_URI
             LocalSaveSource.EDEN -> error("Eden no utiliza Shizuku")
         }
 
-        fun savesPathFor(source: LocalSaveSource): String = when (source) {
+        fun savesPathFor(source: LocalSaveSource, uri: Uri? = null): String = when (source) {
             LocalSaveSource.PEANUTS_NATIVE -> PEANUTS_SAVES_PATH
             LocalSaveSource.BANANA_NATIVE -> BANANA_SAVES_PATH
             LocalSaveSource.ASTERWAKE -> ASTERWAKE_SAVES_PATH
+            LocalSaveSource.ARMSX1 -> ARMSX1_FILES_PATH
             LocalSaveSource.ARMSX2 -> ARMSX2_FILES_PATH
+            LocalSaveSource.ARMSX3 -> if (uri?.host.equals("com.armsx3.play", ignoreCase = true)) {
+                ARMSX3_PLAY_FILES_PATH
+            } else {
+                ARMSX3_FILES_PATH
+            }
             LocalSaveSource.EDEN -> error("Eden no utiliza Shizuku")
         }
+    }
+
+    fun resolveShizukuUriFor(source: LocalSaveSource): String {
+        if (source == LocalSaveSource.ARMSX3) {
+            val installedPkg = EdenStorageManager.ARMSX3_PACKAGES.firstOrNull { pkg ->
+                runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
+            }
+            if (installedPkg == "com.armsx3.play") {
+                return SHIZUKU_ARMSX3_PLAY_URI
+            }
+        }
+        return shizukuUriFor(source)
     }
 
     private val bindMutex = Mutex()
@@ -138,14 +169,16 @@ class ShizukuFileClient @Inject constructor(
     }
 
     suspend fun scanLocalSaves(
-        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
+        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE,
+        treeUri: Uri? = null
     ): List<LocalSaveGame> = withContext(Dispatchers.IO) {
-        val savesPath = savesPathFor(source)
+        val savesPath = savesPathFor(source, treeUri)
         val raw = withService { service ->
-            if (source == LocalSaveSource.ARMSX2) {
-                service.scanArmsX2SavesJson(savesPath)
-            } else {
-                service.scanSavesJson(savesPath)
+            when (source) {
+                LocalSaveSource.ARMSX1 -> service.scanArmsX1SavesJson(savesPath)
+                LocalSaveSource.ARMSX2 -> service.scanArmsX2SavesJson(savesPath)
+                LocalSaveSource.ARMSX3 -> service.scanArmsX3SavesJson(savesPath)
+                else -> service.scanSavesJson(savesPath)
             }
         }
         ShizukuFileHelper.fromJsonArray(raw, source)
@@ -153,14 +186,16 @@ class ShizukuFileClient @Inject constructor(
 
     suspend fun scanSingleSave(
         titleId: String,
-        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
+        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE,
+        treeUri: Uri? = null
     ): LocalSaveGame? = withContext(Dispatchers.IO) {
-        val savesPath = savesPathFor(source)
+        val savesPath = savesPathFor(source, treeUri)
         val raw = withService { service ->
-            if (source == LocalSaveSource.ARMSX2) {
-                service.scanSingleArmsX2SaveJson(savesPath, titleId)
-            } else {
-                service.scanSingleSaveJson(savesPath, titleId)
+            when (source) {
+                LocalSaveSource.ARMSX1 -> service.scanSingleArmsX1SaveJson(savesPath, titleId)
+                LocalSaveSource.ARMSX2 -> service.scanSingleArmsX2SaveJson(savesPath, titleId)
+                LocalSaveSource.ARMSX3 -> service.scanSingleArmsX3SaveJson(savesPath, titleId)
+                else -> service.scanSingleSaveJson(savesPath, titleId)
             }
         } ?: return@withContext null
         ShizukuFileHelper.fromJsonObject(JSONObject(raw), source)
@@ -169,16 +204,18 @@ class ShizukuFileClient @Inject constructor(
     suspend fun exportSaveToZip(
         titleId: String,
         destZipFile: File,
-        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE
+        source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE,
+        treeUri: Uri? = null
     ): Boolean = withContext(Dispatchers.IO) {
-        val savesPath = savesPathFor(source)
+        val savesPath = savesPathFor(source, treeUri)
         val transferZip = createTransferZipFile("export_${source.name.lowercase()}_${titleId}_${System.currentTimeMillis()}.zip")
         try {
             val exported = withService { service ->
-                if (source == LocalSaveSource.ARMSX2) {
-                    service.exportArmsX2SaveToZip(savesPath, titleId, transferZip.absolutePath)
-                } else {
-                    service.exportTitleSaveToZip(savesPath, titleId, transferZip.absolutePath)
+                when (source) {
+                    LocalSaveSource.ARMSX1 -> service.exportArmsX1SaveToZip(savesPath, titleId, transferZip.absolutePath)
+                    LocalSaveSource.ARMSX2 -> service.exportArmsX2SaveToZip(savesPath, titleId, transferZip.absolutePath)
+                    LocalSaveSource.ARMSX3 -> service.exportArmsX3SaveToZip(savesPath, titleId, transferZip.absolutePath)
+                    else -> service.exportTitleSaveToZip(savesPath, titleId, transferZip.absolutePath)
                 }
             }
             if (!exported || !transferZip.exists() || transferZip.length() <= MIN_VALID_ZIP_BYTES) {
@@ -196,27 +233,42 @@ class ShizukuFileClient @Inject constructor(
         titleId: String,
         srcZipFile: File,
         source: LocalSaveSource = LocalSaveSource.PEANUTS_NATIVE,
+        treeUri: Uri? = null,
         onBackupExported: (File) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
-        if (!ArmsX2SaveLayout.validateZipFile(
+        val isValidZip = when (source) {
+            LocalSaveSource.ARMSX1 -> ArmsX1SaveLayout.validateZipFile(zipFile = srcZipFile, titleId = titleId)
+            LocalSaveSource.ARMSX2 -> ArmsX2SaveLayout.validateZipFile(
                 zipFile = srcZipFile,
                 titleId = titleId,
-                isArmsX2 = source == LocalSaveSource.ARMSX2
+                isArmsX2 = true
             )
-        ) {
+            LocalSaveSource.ARMSX3 -> ArmsX3SaveLayout.validateZipFile(zipFile = srcZipFile, titleId = titleId)
+            else -> ArmsX2SaveLayout.validateZipFile(
+                zipFile = srcZipFile,
+                titleId = titleId,
+                isArmsX2 = false
+            )
+        }
+        if (!isValidZip) {
             return@withContext false
         }
-        val savesPath = savesPathFor(source)
+        val savesPath = savesPathFor(source, treeUri)
 
         // Crear respaldo previo si existía una partida en la carpeta destino
         val backupTransferZip = createTransferZipFile("backup_${source.name.lowercase()}_${titleId}_${System.currentTimeMillis()}.zip")
         try {
             val hadExisting = runCatching {
                 withService { service ->
-                    if (source == LocalSaveSource.ARMSX2) {
-                        service.exportArmsX2SaveToZip(savesPath, titleId, backupTransferZip.absolutePath)
-                    } else {
-                        service.exportTitleSaveToZip(savesPath, titleId, backupTransferZip.absolutePath)
+                    when (source) {
+                        LocalSaveSource.ARMSX1 ->
+                            service.exportArmsX1SaveToZip(savesPath, titleId, backupTransferZip.absolutePath)
+                        LocalSaveSource.ARMSX2 ->
+                            service.exportArmsX2SaveToZip(savesPath, titleId, backupTransferZip.absolutePath)
+                        LocalSaveSource.ARMSX3 ->
+                            service.exportArmsX3SaveToZip(savesPath, titleId, backupTransferZip.absolutePath)
+                        else ->
+                            service.exportTitleSaveToZip(savesPath, titleId, backupTransferZip.absolutePath)
                     }
                 }
             }.getOrDefault(false)
@@ -231,10 +283,15 @@ class ShizukuFileClient @Inject constructor(
         try {
             srcZipFile.copyTo(importTransferZip, overwrite = true)
             withService { service ->
-                if (source == LocalSaveSource.ARMSX2) {
-                    service.importArmsX2SaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
-                } else {
-                    service.importTitleSaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
+                when (source) {
+                    LocalSaveSource.ARMSX1 ->
+                        service.importArmsX1SaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
+                    LocalSaveSource.ARMSX2 ->
+                        service.importArmsX2SaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
+                    LocalSaveSource.ARMSX3 ->
+                        service.importArmsX3SaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
+                    else ->
+                        service.importTitleSaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
                 }
             }
         } finally {
@@ -295,7 +352,7 @@ class ShizukuFileClient @Inject constructor(
             .daemon(false)
             .processNameSuffix("shizuku_files")
             .debuggable(false)
-            .version(4)
+            .version(5)
 
         withTimeoutOrNull(SERVICE_BIND_TIMEOUT_MS) {
             suspendCancellableCoroutine { cont ->

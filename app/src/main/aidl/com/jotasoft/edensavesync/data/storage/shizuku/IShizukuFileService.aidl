@@ -10,4 +10,12 @@ interface IShizukuFileService {
     String scanSingleArmsX2SaveJson(String armsX2FilesDirPath, String titleId) = 6;
     boolean exportArmsX2SaveToZip(String armsX2FilesDirPath, String titleId, String targetZipPath) = 7;
     boolean importArmsX2SaveFromZip(String armsX2FilesDirPath, String titleId, String sourceZipPath) = 8;
+    String scanArmsX1SavesJson(String armsX1FilesDirPath) = 9;
+    String scanSingleArmsX1SaveJson(String armsX1FilesDirPath, String titleId) = 10;
+    boolean exportArmsX1SaveToZip(String armsX1FilesDirPath, String titleId, String targetZipPath) = 11;
+    boolean importArmsX1SaveFromZip(String armsX1FilesDirPath, String titleId, String sourceZipPath) = 12;
+    String scanArmsX3SavesJson(String armsX3FilesDirPath) = 13;
+    String scanSingleArmsX3SaveJson(String armsX3FilesDirPath, String titleId) = 14;
+    boolean exportArmsX3SaveToZip(String armsX3FilesDirPath, String titleId, String targetZipPath) = 15;
+    boolean importArmsX3SaveFromZip(String armsX3FilesDirPath, String titleId, String sourceZipPath) = 16;
 }

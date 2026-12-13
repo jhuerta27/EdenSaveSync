@@ -2,7 +2,9 @@ package com.jotasoft.edensavesync.data.catalog
 
 import android.content.Context
 import com.jotasoft.edensavesync.data.storage.AppPreferences
+import com.jotasoft.edensavesync.data.storage.ArmsX1SaveLayout
 import com.jotasoft.edensavesync.data.storage.ArmsX2SaveLayout
+import com.jotasoft.edensavesync.data.storage.ArmsX3SaveLayout
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -82,8 +84,11 @@ object GameTitleCatalog {
                         val bundledCount = titlesByConsole[console]?.size ?: 0
                         fetchRemoteCatalog(console = console)?.let { (parsed, rawJson) ->
                             // Guardar la caché remota en archivos bajo filesDir en lugar de SharedPreferences
-                            // para evitar inflar el XML principal con catálogos grandes como ps2.json.
-                            if (console != ConsolePlatform.PS2 || parsed.size > bundledCount) {
+                            // para evitar inflar el XML principal con catálogos grandes como ps1/ps2/ps3.json.
+                            val isLargeBundledCatalog = console == ConsolePlatform.PS1 ||
+                                console == ConsolePlatform.PS2 ||
+                                console == ConsolePlatform.PS3
+                            if (!isLargeBundledCatalog || parsed.size > bundledCount) {
                                 writeCachedCatalogToDir(context.filesDir, console, rawJson)
                                 prefs.setCachedCatalogJson(console, null)
                             }
@@ -193,12 +198,30 @@ object GameTitleCatalog {
         val normalized = titleId.uppercase()
         val catalog = titlesByConsole[console] ?: return null
         catalog[normalized]?.let { return it }
+        if (console == ConsolePlatform.PS1) {
+            val catalogKey = ArmsX1SaveLayout.extractCatalogSerial(normalized)
+            val baseTitle = catalog[catalogKey] ?: return null
+            return when (ArmsX1SaveLayout.categoryOf(normalized)) {
+                ArmsX1SaveLayout.SaveCategory.MEMCARD -> "$baseTitle (Memory Card)"
+                ArmsX1SaveLayout.SaveCategory.SAVE_STATE -> "$baseTitle (Save States)"
+                null -> baseTitle
+            }
+        }
         if (console == ConsolePlatform.PS2) {
             val catalogKey = ArmsX2SaveLayout.extractCatalogSerial(normalized)
             val baseTitle = catalog[catalogKey] ?: return null
             return when (ArmsX2SaveLayout.categoryOf(normalized)) {
                 ArmsX2SaveLayout.SaveCategory.MEMCARD -> "$baseTitle (Memory Card)"
                 ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> "$baseTitle (Save States)"
+                null -> baseTitle
+            }
+        }
+        if (console == ConsolePlatform.PS3) {
+            val catalogKey = ArmsX3SaveLayout.extractCatalogSerial(normalized)
+            val baseTitle = catalog[catalogKey] ?: return null
+            return when (ArmsX3SaveLayout.categoryOf(normalized)) {
+                ArmsX3SaveLayout.SaveCategory.SAVE_DATA -> baseTitle
+                ArmsX3SaveLayout.SaveCategory.SAVE_STATE -> "$baseTitle (Save States)"
                 null -> baseTitle
             }
         }
@@ -217,12 +240,28 @@ object GameTitleCatalog {
             ?: when (console) {
                 ConsolePlatform.SWITCH -> "Switch Game ($normalized)"
                 ConsolePlatform.SWITCH_2 -> "Switch 2 Game ($normalized)"
+                ConsolePlatform.PS1 -> {
+                    val innerKey = ArmsX1SaveLayout.extractInnerKey(normalized)
+                    when (ArmsX1SaveLayout.categoryOf(normalized)) {
+                        ArmsX1SaveLayout.SaveCategory.MEMCARD -> "PS1 Memory Card ($innerKey)"
+                        ArmsX1SaveLayout.SaveCategory.SAVE_STATE -> "PS1 Save States ($innerKey)"
+                        null -> "PS1 Save ($normalized)"
+                    }
+                }
                 ConsolePlatform.PS2 -> {
                     val innerKey = ArmsX2SaveLayout.extractInnerKey(normalized)
                     when (ArmsX2SaveLayout.categoryOf(normalized)) {
                         ArmsX2SaveLayout.SaveCategory.MEMCARD -> "PS2 Memory Card ($innerKey)"
                         ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> "PS2 Save States ($innerKey)"
                         null -> "PS2 Save ($normalized)"
+                    }
+                }
+                ConsolePlatform.PS3 -> {
+                    val innerKey = ArmsX3SaveLayout.extractInnerKey(normalized)
+                    when (ArmsX3SaveLayout.categoryOf(normalized)) {
+                        ArmsX3SaveLayout.SaveCategory.SAVE_DATA -> "PS3 Game ($innerKey)"
+                        ArmsX3SaveLayout.SaveCategory.SAVE_STATE -> "PS3 Save States ($innerKey)"
+                        null -> "PS3 Save ($normalized)"
                     }
                 }
             }

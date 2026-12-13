@@ -361,6 +361,11 @@ internal object SaveSyncOperations {
             if (remote.gameName.isNotBlank() &&
                 !SaveReconciler.isFallbackGameName(remote.gameName) &&
                 GameTitleCatalog.resolveTitle(item.titleId, item.console) == null &&
+                SaveReconciler.resolvePs1SaveStateTitleFromContained(
+                    item.console,
+                    item.titleId,
+                    remote.containedTitleIds
+                ) == null &&
                 getCustomGameNames()[recordKey].isNullOrBlank()
             ) {
                 setCustomGameName(item.titleId, remote.gameName)

@@ -76,10 +76,22 @@ class AppPreferences @Inject constructor(
             prefs.edit { putString("asterwake_tree_uri", value?.toString()) }
         }
 
+    var armsX1TreeUri: Uri?
+        get() = prefs.getString("armsx1_tree_uri", null)?.toUri()
+        set(value) {
+            prefs.edit { putString("armsx1_tree_uri", value?.toString()) }
+        }
+
     var armsX2TreeUri: Uri?
         get() = prefs.getString("armsx2_tree_uri", null)?.toUri()
         set(value) {
             prefs.edit { putString("armsx2_tree_uri", value?.toString()) }
+        }
+
+    var armsX3TreeUri: Uri?
+        get() = prefs.getString("armsx3_tree_uri", null)?.toUri()
+        set(value) {
+            prefs.edit { putString("armsx3_tree_uri", value?.toString()) }
         }
 
     var deviceName: String

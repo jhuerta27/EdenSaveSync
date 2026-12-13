@@ -342,7 +342,9 @@ class SaveSyncMultiSourceTest {
                 LocalSaveSource.PEANUTS_NATIVE -> throw IllegalStateException("Shizuku is not running")
                 LocalSaveSource.BANANA_NATIVE,
                 LocalSaveSource.ASTERWAKE,
-                LocalSaveSource.ARMSX2 -> "" to emptyList()
+                LocalSaveSource.ARMSX1,
+                LocalSaveSource.ARMSX2,
+                LocalSaveSource.ARMSX3 -> "" to emptyList()
             }
         }
 
@@ -528,7 +530,9 @@ class SaveSyncMultiSourceTest {
                 LocalSaveSource.PEANUTS_NATIVE -> "" to emptyList()
                 LocalSaveSource.BANANA_NATIVE -> "" to listOf(bananaSave)
                 LocalSaveSource.ASTERWAKE,
-                LocalSaveSource.ARMSX2 -> "" to emptyList()
+                LocalSaveSource.ARMSX1,
+                LocalSaveSource.ARMSX2,
+                LocalSaveSource.ARMSX3 -> "" to emptyList()
             }
         }
 
@@ -662,6 +666,165 @@ class SaveSyncMultiSourceTest {
 
         assertTrue(downloadResult.isSuccess)
         assertEquals(listOf(setOf(LocalSaveSource.ARMSX2)), storage.importedTo)
+    }
+
+    @Test
+    fun uploadAndDownloadPs1FromArmsX1_areIsolatedFromPs2SwitchAndSwitch2Sources() = runBlocking {
+        val storage = FakeStorageRepo(
+            setOf(
+                LocalSaveSource.EDEN,
+                LocalSaveSource.BANANA_NATIVE,
+                LocalSaveSource.ARMSX1,
+                LocalSaveSource.ARMSX2
+            )
+        )
+        val cloud = FakeCloudRepo()
+        val ps1UploadItem = GameSyncItem(
+            titleId = "MEMCARD_PSXLAB_CARD1",
+            displayName = "PS1 Memory Card (CARD1)",
+            localSave = LocalSaveGame(
+                titleId = "MEMCARD_PSXLAB_CARD1",
+                userProfileId = "",
+                lastModifiedMs = 1_700_030_000_000L,
+                totalSizeBytes = 131_072L,
+                fileCount = 1,
+                contentHash = "hash_ps1_card1",
+                source = LocalSaveSource.ARMSX1,
+                isMirroredAcrossAllConfiguredSources = true
+            ),
+            remoteSave = null,
+            recommendation = SyncRecommendation.UPLOAD_TO_CLOUD,
+            localBackupsCount = 0,
+            console = ConsolePlatform.PS1
+        )
+
+        val uploadResult = SaveSyncOperations.uploadSingleGame(
+            item = ps1UploadItem,
+            cacheDir = tempFolder.root,
+            storageRepo = storage,
+            cloudRepo = cloud,
+            deviceName = "Z Fold 8",
+            onRecordSynced = { _, _, _, _ -> }
+        )
+
+        assertTrue(uploadResult.isSuccess)
+        assertEquals(listOf(LocalSaveSource.ARMSX1), storage.exportedFrom)
+        assertEquals(listOf(LocalSaveSource.ARMSX1), cloud.uploadedSources)
+        assertTrue(storage.importedTo.isEmpty())
+
+        val ps1DownloadItem = GameSyncItem(
+            titleId = "SSTATE_PSXLAB_1234567890ABCDEF",
+            displayName = "Metal Gear Solid (Save States)",
+            localSave = null,
+            remoteSave = RemoteSaveGame(
+                titleId = "SSTATE_PSXLAB_1234567890ABCDEF",
+                gameName = "Metal Gear Solid (Save States)",
+                driveFileId = "drive_ps1_mgs_1",
+                lastModifiedMs = 1_700_040_000_000L,
+                totalSizeBytes = 4_000_000L,
+                fileCount = 2,
+                contentHash = "hash_ps1_mgs",
+                sourceDeviceName = "AYN Odin 2",
+                uploadedAtMs = 1_700_040_000_000L,
+                console = ConsolePlatform.PS1,
+                containedTitleIds = listOf("SLUS-00594")
+            ),
+            recommendation = SyncRecommendation.DOWNLOAD_FROM_CLOUD,
+            localBackupsCount = 0,
+            console = ConsolePlatform.PS1
+        )
+
+        val downloadResult = SaveSyncOperations.downloadSingleGame(
+            item = ps1DownloadItem,
+            cacheDir = tempFolder.root,
+            storageRepo = storage,
+            cloudRepo = cloud,
+            getCustomGameNames = { emptyMap() },
+            setCustomGameName = { _, _ -> },
+            onRecordSynced = { _, _, _, _ -> }
+        )
+
+        assertTrue(downloadResult.isSuccess)
+        assertEquals(listOf(setOf(LocalSaveSource.ARMSX1)), storage.importedTo)
+    }
+
+    @Test
+    fun uploadAndDownloadPs3FromArmsX3_areIsolatedFromOtherConsoles() = runBlocking {
+        val storage = FakeStorageRepo(
+            setOf(
+                LocalSaveSource.EDEN,
+                LocalSaveSource.ARMSX1,
+                LocalSaveSource.ARMSX2,
+                LocalSaveSource.ARMSX3
+            )
+        )
+        val cloud = FakeCloudRepo()
+        val ps3UploadItem = GameSyncItem(
+            titleId = "SAVEDATA_BLUS30732",
+            displayName = "Portal 2",
+            localSave = LocalSaveGame(
+                titleId = "SAVEDATA_BLUS30732",
+                userProfileId = "00000001",
+                lastModifiedMs = 1_700_030_000_000L,
+                totalSizeBytes = 65_536L,
+                fileCount = 4,
+                contentHash = "hash_ps3_portal2",
+                source = LocalSaveSource.ARMSX3,
+                isMirroredAcrossAllConfiguredSources = true
+            ),
+            remoteSave = null,
+            recommendation = SyncRecommendation.UPLOAD_TO_CLOUD,
+            localBackupsCount = 0,
+            console = ConsolePlatform.PS3
+        )
+
+        val uploadResult = SaveSyncOperations.uploadSingleGame(
+            item = ps3UploadItem,
+            cacheDir = tempFolder.root,
+            storageRepo = storage,
+            cloudRepo = cloud,
+            deviceName = "Z Fold 8",
+            onRecordSynced = { _, _, _, _ -> }
+        )
+
+        assertTrue(uploadResult.isSuccess)
+        assertEquals(listOf(LocalSaveSource.ARMSX3), storage.exportedFrom)
+        assertEquals(listOf(LocalSaveSource.ARMSX3), cloud.uploadedSources)
+        assertTrue(storage.importedTo.isEmpty())
+
+        val ps3DownloadItem = GameSyncItem(
+            titleId = "SSTATE_BCUS98111",
+            displayName = "God of War III (Save States)",
+            localSave = null,
+            remoteSave = RemoteSaveGame(
+                titleId = "SSTATE_BCUS98111",
+                gameName = "God of War III (Save States)",
+                driveFileId = "drive_ps3_gow3",
+                lastModifiedMs = 1_700_040_000_000L,
+                totalSizeBytes = 90_000_000L,
+                fileCount = 2,
+                contentHash = "hash_ps3_gow3",
+                sourceDeviceName = "AYN Odin 2",
+                uploadedAtMs = 1_700_040_000_000L,
+                console = ConsolePlatform.PS3
+            ),
+            recommendation = SyncRecommendation.DOWNLOAD_FROM_CLOUD,
+            localBackupsCount = 0,
+            console = ConsolePlatform.PS3
+        )
+
+        val downloadResult = SaveSyncOperations.downloadSingleGame(
+            item = ps3DownloadItem,
+            cacheDir = tempFolder.root,
+            storageRepo = storage,
+            cloudRepo = cloud,
+            getCustomGameNames = { emptyMap() },
+            setCustomGameName = { _, _ -> },
+            onRecordSynced = { _, _, _, _ -> }
+        )
+
+        assertTrue(downloadResult.isSuccess)
+        assertEquals(listOf(setOf(LocalSaveSource.ARMSX3)), storage.importedTo)
     }
 
     @Test
