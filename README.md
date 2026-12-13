@@ -40,9 +40,9 @@ La aplicación organiza tus carpetas locales por plataforma y separa automática
 
 ## 📸 Capturas de pantalla
 
-| Pantalla principal | Sincronización en 1 toque | Ajustes y automatización |
-| :---: | :---: | :---: |
-| ![Pantalla principal](docs/screenshots/home.png) | ![Sincronización](docs/screenshots/sync.png) | ![Ajustes](docs/screenshots/settings.png) |
+| Pantalla principal | Ajustes y automatización |
+| :---: | :---: |
+| ![Pantalla principal](docs/screenshots/home.png) | ![Ajustes](docs/screenshots/settings.png) |
 
 ## 🚀 Cómo empezar (en 3 pasos)
 
