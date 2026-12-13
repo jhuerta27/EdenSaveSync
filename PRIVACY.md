@@ -1,6 +1,6 @@
 # Privacy Policy / Política de Privacidad — Eden Save Sync
 
-*Effective date & Last updated / Fecha de vigencia y última actualización: November 24, 2026*  
+*Effective date & Last updated / Fecha de vigencia y última actualización: December 13, 2026*  
 *Web version: [https://jhuerta27.github.io/EdenSaveSync/privacy.html](https://jhuerta27.github.io/EdenSaveSync/privacy.html)*
 
 ---
@@ -18,7 +18,7 @@ Signing in with Google is optional and initiated only when you connect your Goog
 - **`https://www.googleapis.com/auth/drive.file`** — Per-file access limited strictly to files and folders created or opened by Eden Save Sync itself.
 
 **What Eden Save Sync accesses in your Google Drive:**
-- A dedicated folder named `EdenSaveSync` in your personal Google Drive.
+- A dedicated folder named `EdenSaveSync` (organized into per-console subfolders such as `PS2`, `Switch`, and `Switch 2`) in your personal Google Drive.
 - Compressed `.zip` backups of your savegame files that you choose to synchronize.
 - Minimal synchronization metadata (game title ID, game display name, SHA-256 content hash, save modification timestamp, and user-defined device label).
 
@@ -28,7 +28,7 @@ Signing in with Google is optional and initiated only when you connect your Goog
 - It does **not** collect personal identifiers, contacts, location data, advertising IDs, crash reports, or analytics.
 
 ### 3. Local Device Permissions and On-Device Data
-- **Storage Access Framework (`OPEN_DOCUMENT_TREE`) / optional Shizuku:** Used strictly on-device to read and write savegame files in the user-selected emulator directory (Eden / Peanuts Native) and keep up to 5 local `.zip` safety backups.
+- **Storage Access Framework (`OPEN_DOCUMENT_TREE`) / optional Shizuku:** Used strictly on-device to read and write savegame files in the user-selected emulator directories (Switch: Eden, Peanuts Native; Switch 2: Banana Native, Asterwake; PS2: ARMSX2) and keep local `.zip` safety backups (up to 5 per game on Switch/Switch 2 and up to 2 on PS2).
 - **Network & Background Sync Permissions:** Used solely to check connectivity, run optional scheduled/automatic background sync, and display optional sync notifications.
 
 ### 4. How We Use Google User Data
@@ -78,7 +78,7 @@ Updates to this Privacy Policy will be published on this page and on the web ver
 
 ## Español (Resumen)
 
-**Eden Save Sync** (`com.jotasoft.edensavesync`) es una aplicación Android gratuita y de código abierto desarrollada por JotaSoft que sincroniza las partidas guardadas del emulador entre tus propios dispositivos usando tu propia cuenta de **Google Drive**.
+**Eden Save Sync** (`com.jotasoft.edensavesync`) es una aplicación Android gratuita y de código abierto desarrollada por JotaSoft que sincroniza tus partidas guardadas de los emuladores soportados (Switch: Eden y Peanuts Native; Switch 2: Banana Native y Asterwake; PS2: ARMSX2) entre tus propios dispositivos usando tu propia cuenta de **Google Drive**.
 
 - **Permiso mínimo:** Solo solicita el alcance **`https://www.googleapis.com/auth/drive.file`** para leer y escribir únicamente los archivos creados por la propia aplicación dentro de la carpeta `EdenSaveSync`. No puede ver, leer, modificar ni borrar ningún otro archivo de tu Google Drive ni accede a tu correo o perfil.
 - **Sin servidores propios ni terceros:** Toda la comunicación se realiza directamente entre tu dispositivo Android y Google Drive mediante HTTPS. No hay servidores propios, publicidad, analíticas ni compartición de datos con terceros.
