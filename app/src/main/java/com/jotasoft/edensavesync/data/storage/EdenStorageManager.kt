@@ -38,6 +38,7 @@ class EdenStorageManager @Inject constructor(
         )
         const val PEANUTS_PACKAGE = "dev.nxnative.android.peanuts"
         const val BANANA_PACKAGE = "dev.bananative.android"
+        const val ASTERWAKE_PACKAGE = "dev.asterwake.android"
         const val ARMSX2_PACKAGE = "come.nanodata.armsx2"
         private val HEX_16_REGEX = Regex("^[0-9A-Fa-f]{16}$")
         private val HEX_32_REGEX = Regex("^[0-9A-Fa-f]{32}$")
@@ -66,6 +67,9 @@ class EdenStorageManager @Inject constructor(
 
     fun createOpenBananaFolderIntent(): Intent =
         createOpenFlatSavesFolderIntent(BANANA_PACKAGE)
+
+    fun createOpenAsterwakeFolderIntent(): Intent =
+        createOpenFlatSavesFolderIntent(ASTERWAKE_PACKAGE)
 
     fun createOpenArmsX2FolderIntent(): Intent {
         val encodedPath = Uri.encode("Android/data/$ARMSX2_PACKAGE/files")
@@ -96,7 +100,8 @@ class EdenStorageManager @Inject constructor(
         when (source) {
             LocalSaveSource.EDEN -> resolveProfileContainers(rootDoc)
             LocalSaveSource.PEANUTS_NATIVE,
-            LocalSaveSource.BANANA_NATIVE -> listOf(resolveFlatSavesDir(rootDoc))
+            LocalSaveSource.BANANA_NATIVE,
+            LocalSaveSource.ASTERWAKE -> listOf(resolveFlatSavesDir(rootDoc))
             LocalSaveSource.ARMSX2 -> listOf(rootDoc)
         }
 
@@ -300,7 +305,8 @@ class EdenStorageManager @Inject constructor(
         val targetContainerDir = when (source) {
             LocalSaveSource.EDEN -> resolveOrCreateActiveProfileDir(rootDoc)
             LocalSaveSource.PEANUTS_NATIVE,
-            LocalSaveSource.BANANA_NATIVE -> resolveFlatSavesDir(rootDoc)
+            LocalSaveSource.BANANA_NATIVE,
+            LocalSaveSource.ASTERWAKE -> resolveFlatSavesDir(rootDoc)
             LocalSaveSource.ARMSX2 -> null
         } ?: return false
 

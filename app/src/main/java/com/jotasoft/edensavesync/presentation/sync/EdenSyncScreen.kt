@@ -129,6 +129,7 @@ fun EdenSyncScreen(
                 }
                 LocalSaveSource.PEANUTS_NATIVE,
                 LocalSaveSource.BANANA_NATIVE,
+                LocalSaveSource.ASTERWAKE,
                 LocalSaveSource.ARMSX2 -> onConnectWithShizuku(source)
             }
         },

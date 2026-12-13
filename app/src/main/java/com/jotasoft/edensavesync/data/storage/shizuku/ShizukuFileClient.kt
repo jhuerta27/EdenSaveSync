@@ -45,6 +45,8 @@ class ShizukuFileClient @Inject constructor(
         const val PEANUTS_SAVES_PATH = "/storage/emulated/0/Android/data/dev.nxnative.android.peanuts/files/saves"
         const val SHIZUKU_BANANA_URI = "shizuku://dev.bananative.android/files/saves"
         const val BANANA_SAVES_PATH = "/storage/emulated/0/Android/data/dev.bananative.android/files/saves"
+        const val SHIZUKU_ASTERWAKE_URI = "shizuku://dev.asterwake.android/files/saves"
+        const val ASTERWAKE_SAVES_PATH = "/storage/emulated/0/Android/data/dev.asterwake.android/files/saves"
         const val SHIZUKU_ARMSX2_URI = "shizuku://come.nanodata.armsx2/files"
         const val ARMSX2_FILES_PATH = "/storage/emulated/0/Android/data/come.nanodata.armsx2/files"
         private const val SHIZUKU_PERMISSION_REQUEST_CODE = 202612
@@ -57,11 +59,13 @@ class ShizukuFileClient @Inject constructor(
         fun supportsShizuku(source: LocalSaveSource): Boolean =
             source == LocalSaveSource.PEANUTS_NATIVE ||
                 source == LocalSaveSource.BANANA_NATIVE ||
+                source == LocalSaveSource.ASTERWAKE ||
                 source == LocalSaveSource.ARMSX2
 
         fun shizukuUriFor(source: LocalSaveSource): String = when (source) {
             LocalSaveSource.PEANUTS_NATIVE -> SHIZUKU_PEANUTS_URI
             LocalSaveSource.BANANA_NATIVE -> SHIZUKU_BANANA_URI
+            LocalSaveSource.ASTERWAKE -> SHIZUKU_ASTERWAKE_URI
             LocalSaveSource.ARMSX2 -> SHIZUKU_ARMSX2_URI
             LocalSaveSource.EDEN -> error("Eden no utiliza Shizuku")
         }
@@ -69,6 +73,7 @@ class ShizukuFileClient @Inject constructor(
         fun savesPathFor(source: LocalSaveSource): String = when (source) {
             LocalSaveSource.PEANUTS_NATIVE -> PEANUTS_SAVES_PATH
             LocalSaveSource.BANANA_NATIVE -> BANANA_SAVES_PATH
+            LocalSaveSource.ASTERWAKE -> ASTERWAKE_SAVES_PATH
             LocalSaveSource.ARMSX2 -> ARMSX2_FILES_PATH
             LocalSaveSource.EDEN -> error("Eden no utiliza Shizuku")
         }

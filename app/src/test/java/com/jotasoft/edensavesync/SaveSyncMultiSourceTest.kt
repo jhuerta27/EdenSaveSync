@@ -341,6 +341,7 @@ class SaveSyncMultiSourceTest {
                 LocalSaveSource.EDEN -> "00000001000000000000000000000000" to listOf(edenSave)
                 LocalSaveSource.PEANUTS_NATIVE -> throw IllegalStateException("Shizuku is not running")
                 LocalSaveSource.BANANA_NATIVE,
+                LocalSaveSource.ASTERWAKE,
                 LocalSaveSource.ARMSX2 -> "" to emptyList()
             }
         }
@@ -526,6 +527,7 @@ class SaveSyncMultiSourceTest {
                 LocalSaveSource.EDEN -> "prof" to listOf(edenSave)
                 LocalSaveSource.PEANUTS_NATIVE -> "" to emptyList()
                 LocalSaveSource.BANANA_NATIVE -> "" to listOf(bananaSave)
+                LocalSaveSource.ASTERWAKE,
                 LocalSaveSource.ARMSX2 -> "" to emptyList()
             }
         }
@@ -660,5 +662,101 @@ class SaveSyncMultiSourceTest {
 
         assertTrue(downloadResult.isSuccess)
         assertEquals(listOf(setOf(LocalSaveSource.ARMSX2)), storage.importedTo)
+    }
+
+    @Test
+    fun uploadSwitch2FromAsterwake_whenBananaAlsoConfigured_mirrorsOnlyToBananaNative() = runBlocking {
+        val storage = FakeStorageRepo(
+            setOf(
+                LocalSaveSource.EDEN,
+                LocalSaveSource.PEANUTS_NATIVE,
+                LocalSaveSource.BANANA_NATIVE,
+                LocalSaveSource.ASTERWAKE
+            )
+        )
+        val cloud = FakeCloudRepo()
+        val switch2TitleId = "0400F2C0115B6000"
+        val item = GameSyncItem(
+            titleId = switch2TitleId,
+            displayName = "Switch 2 Game",
+            localSave = LocalSaveGame(
+                titleId = switch2TitleId,
+                userProfileId = "",
+                lastModifiedMs = 1_700_025_000_000L,
+                totalSizeBytes = 8192L,
+                fileCount = 4,
+                contentHash = "hash_asterwake_1",
+                source = LocalSaveSource.ASTERWAKE,
+                isMirroredAcrossAllConfiguredSources = false
+            ),
+            remoteSave = null,
+            recommendation = SyncRecommendation.UPLOAD_TO_CLOUD,
+            localBackupsCount = 0,
+            console = ConsolePlatform.SWITCH_2
+        )
+
+        val result = SaveSyncOperations.uploadSingleGame(
+            item = item,
+            cacheDir = tempFolder.root,
+            storageRepo = storage,
+            cloudRepo = cloud,
+            deviceName = "Z Fold 8",
+            onRecordSynced = { _, _, _, _ -> }
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(listOf(LocalSaveSource.ASTERWAKE), storage.exportedFrom)
+        assertEquals(listOf(LocalSaveSource.ASTERWAKE), cloud.uploadedSources)
+        assertEquals(listOf(setOf(LocalSaveSource.BANANA_NATIVE)), storage.importedTo)
+    }
+
+    @Test
+    fun downloadSwitch2_whenBananaAndAsterwakeConfigured_writesToBothSwitch2Sources() = runBlocking {
+        val storage = FakeStorageRepo(
+            setOf(
+                LocalSaveSource.EDEN,
+                LocalSaveSource.BANANA_NATIVE,
+                LocalSaveSource.ASTERWAKE,
+                LocalSaveSource.ARMSX2
+            )
+        )
+        val cloud = FakeCloudRepo()
+        val switch2TitleId = "0400F2C0115B6000"
+        val item = GameSyncItem(
+            titleId = switch2TitleId,
+            displayName = "Switch 2 Game",
+            localSave = null,
+            remoteSave = RemoteSaveGame(
+                titleId = switch2TitleId,
+                gameName = "Switch 2 Game",
+                driveFileId = "drive_sw2_both",
+                lastModifiedMs = 1_700_025_000_000L,
+                totalSizeBytes = 4096L,
+                fileCount = 2,
+                contentHash = "hash_sw2_cloud",
+                sourceDeviceName = "AYN Thor",
+                uploadedAtMs = 1_700_025_000_000L,
+                console = ConsolePlatform.SWITCH_2
+            ),
+            recommendation = SyncRecommendation.DOWNLOAD_FROM_CLOUD,
+            localBackupsCount = 0,
+            console = ConsolePlatform.SWITCH_2
+        )
+
+        val result = SaveSyncOperations.downloadSingleGame(
+            item = item,
+            cacheDir = tempFolder.root,
+            storageRepo = storage,
+            cloudRepo = cloud,
+            getCustomGameNames = { emptyMap() },
+            setCustomGameName = { _, _ -> },
+            onRecordSynced = { _, _, _, _ -> }
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(
+            listOf(setOf(LocalSaveSource.BANANA_NATIVE, LocalSaveSource.ASTERWAKE)),
+            storage.importedTo
+        )
     }
 }
