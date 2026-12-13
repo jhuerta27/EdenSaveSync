@@ -152,6 +152,36 @@ class ShizukuFileHelperTest {
     }
 
     @Test
+    fun asterwake_scansAndRoundTripsAsSwitch2_withCorrectPackagePath() {
+        assertTrue(ShizukuFileClient.supportsShizuku(LocalSaveSource.ASTERWAKE))
+        assertEquals(
+            "/storage/emulated/0/Android/data/dev.asterwake.android/files/saves",
+            ShizukuFileClient.savesPathFor(LocalSaveSource.ASTERWAKE)
+        )
+        assertEquals(
+            "shizuku://dev.asterwake.android/files/saves",
+            ShizukuFileClient.shizukuUriFor(LocalSaveSource.ASTERWAKE)
+        )
+
+        val asterwakeSavesDir = tempFolder.newFolder("asterwake", "saves")
+        val switch2TitleId = "0400EF1234560000"
+        val gameDir = File(asterwakeSavesDir, switch2TitleId).apply { mkdirs() }
+        File(gameDir, "slot0.sav").writeText("asterwake-switch2-save-data")
+
+        val scanned = ShizukuFileHelper.scanSaves(asterwakeSavesDir, LocalSaveSource.ASTERWAKE)
+        assertEquals(1, scanned.size)
+        assertEquals(LocalSaveSource.ASTERWAKE, scanned.first().source)
+        assertEquals(ConsolePlatform.SWITCH_2, scanned.first().console)
+
+        val json = ShizukuFileHelper.toJsonArray(scanned)
+        val decoded = ShizukuFileHelper.fromJsonArray(json, LocalSaveSource.ASTERWAKE)
+        assertEquals(1, decoded.size)
+        assertEquals(LocalSaveSource.ASTERWAKE, decoded.first().source)
+        assertEquals(ConsolePlatform.SWITCH_2, decoded.first().console)
+        assertEquals(scanned.first().contentHash, decoded.first().contentHash)
+    }
+
+    @Test
     fun importTitleSaveFromZip_succeedsWhenExistingSaveHasNonWritableSubdirectory() {
         val switch2TitleId = "0400486024DEC000"
         val savesDir = tempFolder.newFolder("banana_ro_subdir", "saves")

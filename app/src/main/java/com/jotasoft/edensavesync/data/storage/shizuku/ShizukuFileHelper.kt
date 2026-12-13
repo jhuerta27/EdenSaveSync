@@ -20,7 +20,7 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Operaciones sobre archivos en carpetas de guardados accesibles mediante Shizuku
- * (`saves/<TITLE_ID>/` para Peanuts/Banana Native y `memcards/` + `sstates/` para ARMSX2).
+ * (`saves/<TITLE_ID>/` para Peanuts/Banana Native/Asterwake y `memcards/` + `sstates/` para ARMSX2).
  * Se ejecuta dentro de `ShizukuFileService` (proceso Shizuku) y también es testeable en JVM local.
  */
 internal object ShizukuFileHelper {

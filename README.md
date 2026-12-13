@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jhuerta27/EdenSaveSync/releases"><img src="https://img.shields.io/badge/version-v1.0.6-blue.svg" alt="Version"></a>
+  <a href="https://github.com/jhuerta27/EdenSaveSync/releases"><img src="https://img.shields.io/badge/version-v1.0.7-blue.svg" alt="Version"></a>
   <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg?logo=android&logoColor=white" alt="Android 8.0+"></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-Android-7F52FF.svg?logo=kotlin&logoColor=white" alt="Kotlin"></a>
   <a href="https://developer.android.com/compose"><img src="https://img.shields.io/badge/Jetpack-Compose-4285F4.svg?logo=jetpackcompose&logoColor=white" alt="Jetpack Compose"></a>
@@ -32,8 +32,9 @@ La aplicación organiza tus carpetas locales por plataforma y separa automática
 | **Nintendo Switch** | **Eden** *(y variantes compatibles)* | `dev.eden.eden_emulator` | Proveedor nativo de documentos / SAF | `EdenSaveSync/Switch/` |
 | **Nintendo Switch** | **Peanuts Native** | `dev.nxnative.android.peanuts` | Shizuku *(Android 11+)* / SAF directo | `EdenSaveSync/Switch/` |
 | **Nintendo Switch 2** | **Banana Native** | `dev.bananative.android` | Shizuku *(Android 11+)* / SAF directo | `EdenSaveSync/Switch 2/` |
+| **Nintendo Switch 2** | **Asterwake** | `dev.asterwake.android` | Shizuku *(Android 11+)* / SAF directo | `EdenSaveSync/Switch 2/` |
 
-- Los emuladores y aplicaciones de la **misma consola** (por ejemplo, **Eden** y **Peanuts Native** en Switch) sincronizan y replican sus partidas entre sí de forma unificada.
+- Los emuladores y aplicaciones de la **misma consola** (por ejemplo, **Eden** y **Peanuts Native** en Switch, o **Banana Native** y **Asterwake** en Switch 2) sincronizan y replican sus partidas entre sí de forma unificada.
 - Las partidas de **consolas distintas** (**PS2**, **Switch** y **Switch 2**) se mantienen completamente aisladas tanto en Google Drive como en las copias de seguridad locales.
 - La arquitectura está preparada para incorporar en el futuro nuevas consolas y emuladores así como más proveedores de almacenamiento remoto.
 
@@ -77,14 +78,15 @@ Peanuts Native (`dev.nxnative.android.peanuts`) guarda las partidas en `Android/
 3. Pulsa **«Conectar con Shizuku»** y acepta el permiso en el diálogo de Shizuku. La app quedará vinculada automáticamente como **«Vinculada (Shizuku)»**.
 4. *(Alternativa)* En consolas Android sin restricción en `Android/data` o si usas una carpeta personalizada, puedes utilizar el botón **«Abrir carpeta saves o personalizada»** (selector SAF).
 
-#### Nintendo Switch 2 → Banana Native *(requiere Shizuku en Android 11+)*
-Banana Native (`dev.bananative.android`) guarda las partidas de Switch 2 en `Android/data/dev.bananative.android/files/saves/` con el mismo modelo de acceso que Peanuts Native:
+#### Nintendo Switch 2 → Banana Native y Asterwake *(requiere Shizuku en Android 11+)*
+Banana Native (`dev.bananative.android`) y su fork Asterwake (`dev.asterwake.android`) guardan las partidas de Switch 2 en `Android/data/<paquete>/files/saves/` con el mismo modelo de acceso que Peanuts Native:
 
-1. Con **Shizuku** iniciado mediante **Depuración inalámbrica**, despliega **Switch 2** dentro de **CARPETAS LOCALES** y toca en **«Banana Native»**.
+1. Con **Shizuku** iniciado mediante **Depuración inalámbrica**, despliega **Switch 2** dentro de **CARPETAS LOCALES** y toca en **«Banana Native»** o **«Asterwake»**.
 2. Pulsa **«Conectar con Shizuku»** (reutiliza el mismo permiso de Shizuku si ya lo concediste).
 3. *(Alternativa)* En dispositivos sin restricción sobre `Android/data` o con ruta personalizada, también puedes vincularla mediante **SAF directo**.
+4. Si vinculas **ambos** en el mismo dispositivo, las partidas de Switch 2 se replican automáticamente entre Banana Native y Asterwake.
 
-> **Nota:** Si reinicias el dispositivo, recuerda volver a iniciar Shizuku mediante Depuración inalámbrica antes de sincronizar partidas de ARMSX2, Peanuts Native o Banana Native (si los vinculaste por Shizuku).
+> **Nota:** Si reinicias el dispositivo, recuerda volver a iniciar Shizuku mediante Depuración inalámbrica antes de sincronizar partidas de ARMSX2, Peanuts Native, Banana Native o Asterwake (si los vinculaste por Shizuku).
 
 ### 3. Conecta Google Drive y sincroniza
 1. En la sección **CARPETAS REMOTAS**, toca en **«Google Drive»** y pulsa **«Iniciar sesión con Google»**.
@@ -110,8 +112,8 @@ En consolas como **AYN Odin 2 Portal**, deslizar una aplicación para cerrarla d
   1. Sal de **Eden Save Sync** con el botón **Home** en lugar de cerrarla deslizando desde Recientes.
   2. Activa el **candado 🔒 (Bloquear)** sobre la tarjeta de **Eden Save Sync** en la vista de aplicaciones recientes, **o** añádela a la **lista blanca de apps en segundo plano** en los ajustes propios de la consola (p. ej. *Ajustes de Odin*).
 
-### 3. Shizuku tras reiniciar el dispositivo *(si usas ARMSX2, Peanuts Native o Banana Native vía Shizuku)*
-Si vinculaste **ARMSX2**, **Peanuts Native** o **Banana Native** mediante **Shizuku**, recuerda que el servicio de Shizuku se detiene al reiniciar el dispositivo. Vuelve a iniciarlo mediante *Depuración inalámbrica* tras cada reinicio para que **Eden Save Sync** pueda seguir accediendo a esas carpetas.
+### 3. Shizuku tras reiniciar el dispositivo *(si usas ARMSX2, Peanuts Native, Banana Native o Asterwake vía Shizuku)*
+Si vinculaste **ARMSX2**, **Peanuts Native**, **Banana Native** o **Asterwake** mediante **Shizuku**, recuerda que el servicio de Shizuku se detiene al reiniciar el dispositivo. Vuelve a iniciarlo mediante *Depuración inalámbrica* tras cada reinicio para que **Eden Save Sync** pueda seguir accediendo a esas carpetas.
 
 ## ✨ Qué hace por ti
 
@@ -120,7 +122,7 @@ Si vinculaste **ARMSX2**, **Peanuts Native** o **Banana Native** mediante **Shiz
   - Panel superior diferenciado en **Carpetas remotas** (con el logo de Google Drive) y **Carpetas locales** agrupadas por consola en secciones **desplegables** con el logo de cada consola y el icono original de cada emulador instalado.
   - **Filtros por consola** (`Todas`, `PS2`, `Switch`, `Switch 2`, …) y distintivo visual de plataforma en cada tarjeta de juego.
 - **🔁 Sincronización unificada dentro de cada consola (y aislada entre consolas)**:
-  - **Entre emuladores de una misma consola** (p. ej. **Eden** ↔ **Peanuts Native**): al subir, detecta automáticamente la partida más reciente, la sube a Drive y la replica en la otra carpeta local; al descargar o restaurar backups, actualiza ambas carpetas.
+  - **Entre emuladores de una misma consola** (p. ej. **Eden** ↔ **Peanuts Native** en Switch o **Banana Native** ↔ **Asterwake** en Switch 2): al subir, detecta automáticamente la partida más reciente, la sube a Drive y la replica en la otra carpeta local; al descargar o restaurar backups, actualiza ambas carpetas.
   - **Entre consolas distintas** (**PS2**, **Switch** y **Switch 2**): cada plataforma mantiene sus propias partidas, respaldos y registros sin interferencias ni mezclas.
 - **💾 Soporte completo de PS2 (ARMSX2)**: Sincroniza tanto las tarjetas de memoria (`memcards/`) como los estados guardados rápidos (`sstates/`), inspecciona en modo solo lectura las `.ps2` para mostrar los títulos guardados en cada tarjeta y oculta automáticamente las tarjetas vacías.
 - **🧠 Detecta automáticamente qué partida es más reciente**: Compara el contenido real (huella SHA-256) y la fecha de guardado para saber qué conviene subir y qué conviene descargar.
@@ -134,7 +136,7 @@ Si vinculaste **ARMSX2**, **Peanuts Native** o **Banana Native** mediante **Shiz
 
 - **Cada usuario usa su propia cuenta de Google Drive**: Nadie más tiene acceso a tus partidas ni hay ningún servidor intermedio.
 - **Permiso mínimo (`drive.file`)**: La app solo puede ver y gestionar los archivos que ella misma crea dentro de la carpeta `EdenSaveSync`; no puede leer ni tocar ningún otro archivo de tu Google Drive.
-- **Acceso Shizuku acotado**: Cuando se usa Shizuku, el servicio únicamente accede a las carpetas de guardados configuradas (`Android/data/come.nanodata.armsx2/files/`, `Android/data/dev.nxnative.android.peanuts/files/saves/` y `Android/data/dev.bananative.android/files/saves/`).
+- **Acceso Shizuku acotado**: Cuando se usa Shizuku, el servicio únicamente accede a las carpetas de guardados configuradas (`Android/data/come.nanodata.armsx2/files/`, `Android/data/dev.nxnative.android.peanuts/files/saves/`, `Android/data/dev.bananative.android/files/saves/` y `Android/data/dev.asterwake.android/files/saves/`).
 - Consulta todos los detalles en nuestra [Política de Privacidad](PRIVACY.md).
 
 ## 🛠️ Catálogo de juegos
@@ -143,7 +145,7 @@ La app incluye catálogos offline separados por plataforma en [`app/src/main/ass
 
 ## ⚠️ Aviso Legal
 
-**Eden Save Sync** es una herramienta comunitaria de código abierto sin ninguna afiliación, patrocinio ni respaldo por parte de **Nintendo Co., Ltd.**, **Sony Interactive Entertainment**, del equipo de desarrollo del emulador **Eden**, ni de los desarrolladores de **Peanuts Native**, **Banana Native** o **ARMSX2**.
+**Eden Save Sync** es una herramienta comunitaria de código abierto sin ninguna afiliación, patrocinio ni respaldo por parte de **Nintendo Co., Ltd.**, **Sony Interactive Entertainment**, del equipo de desarrollo del emulador **Eden**, ni de los desarrolladores de **Peanuts Native**, **Banana Native**, **Asterwake** o **ARMSX2**.
 
 Este proyecto **no incluye, aloja ni distribuye ROMs, juegos, firmware ni claves criptográficas**. Su único propósito es facilitar la copia de seguridad y sincronización de archivos de partidas guardadas propiedad del usuario entre sus propios dispositivos.
 

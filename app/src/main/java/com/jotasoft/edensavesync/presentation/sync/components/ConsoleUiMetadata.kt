@@ -58,6 +58,7 @@ fun LocalSaveSource.labelRes(): Int = when (this) {
     LocalSaveSource.EDEN -> R.string.source_label_eden
     LocalSaveSource.PEANUTS_NATIVE -> R.string.source_label_peanuts
     LocalSaveSource.BANANA_NATIVE -> R.string.source_label_banana
+    LocalSaveSource.ASTERWAKE -> R.string.source_label_asterwake
     LocalSaveSource.ARMSX2 -> R.string.source_label_armsx2
 }
 
@@ -65,6 +66,7 @@ fun LocalSaveSource.candidatePackages(): List<String> = when (this) {
     LocalSaveSource.EDEN -> EdenStorageManager.EDEN_PACKAGES
     LocalSaveSource.PEANUTS_NATIVE -> listOf(EdenStorageManager.PEANUTS_PACKAGE)
     LocalSaveSource.BANANA_NATIVE -> listOf(EdenStorageManager.BANANA_PACKAGE)
+    LocalSaveSource.ASTERWAKE -> listOf(EdenStorageManager.ASTERWAKE_PACKAGE)
     LocalSaveSource.ARMSX2 -> listOf(EdenStorageManager.ARMSX2_PACKAGE)
 }
 

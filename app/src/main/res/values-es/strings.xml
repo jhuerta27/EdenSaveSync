@@ -88,7 +88,7 @@
     <string name="empty_saves_title_has_folder">No se encontraron partidas guardadas todavía</string>
     <string name="empty_saves_title_no_folder">Vincula al menos una carpeta de guardados</string>
     <string name="empty_saves_desc_has_folder">Asegúrate de haber seleccionado la carpeta correcta de tus emuladores, o conecta Google Drive para descargar tus partidas desde otro dispositivo.</string>
-    <string name="empty_saves_desc_no_folder">Vincula tus carpetas locales de Switch (Eden, Peanuts Native), Switch 2 (Banana Native) o PS2 (ARMSX2) para sincronizar entre tus dispositivos Android.</string>
+    <string name="empty_saves_desc_no_folder">Vincula tus carpetas locales de Switch (Eden, Peanuts Native), Switch 2 (Banana Native, Asterwake) o PS2 (ARMSX2) para sincronizar entre tus dispositivos Android.</string>
     <string name="empty_saves_button_manage">Configurar carpetas locales</string>
     <string name="empty_saves_button">Vincular Eden</string>
     <string name="empty_saves_button_peanuts">Vincular Peanuts Native</string>
@@ -109,6 +109,7 @@
     <string name="source_label_eden">Eden</string>
     <string name="source_label_peanuts">Peanuts Native</string>
     <string name="source_label_banana">Banana Native</string>
+    <string name="source_label_asterwake">Asterwake</string>
     <string name="source_label_armsx2">ARMSX2</string>
     <string name="game_card_action_upload">Subir</string>
     <string name="game_card_action_download">Descargar</string>
@@ -141,6 +142,15 @@
     <string name="dialog_banana_folder_option_b_title">Opción B — Selector SAF directo (Consolas Android o carpeta personalizada):</string>
     <string name="dialog_banana_folder_option_b_desc">Solo si tu dispositivo permite abrir Android/data sin restricciones o si usas una carpeta personalizada.</string>
     <string name="dialog_banana_folder_option_b_button">Abrir carpeta saves o personalizada</string>
+
+    <string name="dialog_asterwake_folder_title">Vincular Asterwake (Switch 2)</string>
+    <string name="dialog_asterwake_folder_intro">Asterwake guarda sus partidas de Switch 2 en:\nAndroid/data/dev.asterwake.android/files/saves\n\n⚠️ Es necesario tener Shizuku instalado y activo para acceder a esta carpeta en Android 11+ (como Samsung Galaxy), ya que Android restringe Android/data y Asterwake no expone proveedor de documentos.</string>
+    <string name="dialog_asterwake_folder_option_a_title">Opción A — Acceso con Shizuku (Necesario en móviles Android 14/15/16):</string>
+    <string name="dialog_asterwake_folder_option_a_steps">1. Abre la app Shizuku e iníciala mediante Depuración inalámbrica.\n2. Pulsa el botón de abajo y acepta el permiso de Shizuku.\n3. La app accederá automáticamente a la carpeta saves de Asterwake.</string>
+    <string name="dialog_asterwake_folder_option_a_button">Conectar con Shizuku</string>
+    <string name="dialog_asterwake_folder_option_b_title">Opción B — Selector SAF directo (Consolas Android o carpeta personalizada):</string>
+    <string name="dialog_asterwake_folder_option_b_desc">Solo si tu dispositivo permite abrir Android/data sin restricciones o si usas una carpeta personalizada.</string>
+    <string name="dialog_asterwake_folder_option_b_button">Abrir carpeta saves o personalizada</string>
 
     <string name="dialog_armsx2_folder_title">Vincular ARMSX2 (PS2)</string>
     <string name="dialog_armsx2_folder_intro">ARMSX2 guarda las tarjetas de memoria (memcards/) y los estados guardados rápidos (sstates/) de PlayStation 2 en:\nAndroid/data/come.nanodata.armsx2/files\n\nAmbos se detectan y sincronizan automáticamente en EdenSaveSync/PS2/. Conviene mantener también guardados en tarjeta de memoria, ya que los estados (.p2s) ocupan más espacio y dependen de la versión de ARMSX2.\n\n⚠️ Es necesario Shizuku para acceder a Android/data en móviles Android 11+ (como Samsung Galaxy), salvo si usas una carpeta personalizada de datos en ARMSX2.</string>
@@ -181,10 +191,12 @@
     <string name="msg_folder_linked">Carpeta de Eden vinculada correctamente.</string>
     <string name="msg_peanuts_folder_linked">Carpeta de Peanuts Native vinculada correctamente.</string>
     <string name="msg_banana_folder_linked">Carpeta de Banana Native vinculada correctamente.</string>
+    <string name="msg_asterwake_folder_linked">Carpeta de Asterwake vinculada correctamente.</string>
     <string name="msg_armsx2_folder_linked">Carpeta de ARMSX2 vinculada correctamente.</string>
     <string name="msg_folder_unlinked">Carpeta de Eden desvinculada.</string>
     <string name="msg_peanuts_folder_unlinked">Carpeta de Peanuts Native desvinculada.</string>
     <string name="msg_banana_folder_unlinked">Carpeta de Banana Native desvinculada.</string>
+    <string name="msg_asterwake_folder_unlinked">Carpeta de Asterwake desvinculada.</string>
     <string name="msg_armsx2_folder_unlinked">Carpeta de ARMSX2 desvinculada.</string>
     <string name="msg_shizuku_not_installed">Es necesario instalar la app Shizuku para acceder a esta carpeta en este dispositivo.</string>
     <string name="msg_shizuku_not_running">Shizuku no está iniciado. Abre la app Shizuku, actívala (Depuración inalámbrica) y vuelve a intentarlo.</string>

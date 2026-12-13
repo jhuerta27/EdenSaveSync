@@ -88,7 +88,7 @@
     <string name="empty_saves_title_has_folder">No saved games found yet</string>
     <string name="empty_saves_title_no_folder">Link at least one saves folder</string>
     <string name="empty_saves_desc_has_folder">Make sure you selected the right emulator folder, or connect Google Drive to download your saves from another device.</string>
-    <string name="empty_saves_desc_no_folder">Link your local folders for Switch (Eden, Peanuts Native), Switch 2 (Banana Native) or PS2 (ARMSX2) to start syncing across your Android devices.</string>
+    <string name="empty_saves_desc_no_folder">Link your local folders for Switch (Eden, Peanuts Native), Switch 2 (Banana Native, Asterwake) or PS2 (ARMSX2) to start syncing across your Android devices.</string>
     <string name="empty_saves_button_manage">Configure local folders</string>
     <string name="empty_saves_button">Link Eden</string>
     <string name="empty_saves_button_peanuts">Link Peanuts Native</string>
@@ -109,6 +109,7 @@
     <string name="source_label_eden">Eden</string>
     <string name="source_label_peanuts">Peanuts Native</string>
     <string name="source_label_banana">Banana Native</string>
+    <string name="source_label_asterwake">Asterwake</string>
     <string name="source_label_armsx2">ARMSX2</string>
     <string name="game_card_action_upload">Upload</string>
     <string name="game_card_action_download">Download</string>
@@ -141,6 +142,15 @@
     <string name="dialog_banana_folder_option_b_title">Option B — Direct SAF picker (Handhelds or custom folder):</string>
     <string name="dialog_banana_folder_option_b_desc">Only if your device allows direct access to Android/data or you use a custom folder.</string>
     <string name="dialog_banana_folder_option_b_button">Open saves or custom folder</string>
+
+    <string name="dialog_asterwake_folder_title">Link Asterwake (Switch 2)</string>
+    <string name="dialog_asterwake_folder_intro">Asterwake stores Switch 2 saves in:\nAndroid/data/dev.asterwake.android/files/saves\n\n⚠️ Shizuku is required to access this folder on Android 11+ devices (such as Samsung Galaxy), because Android restricts Android/data and Asterwake does not expose a Documents Provider.</string>
+    <string name="dialog_asterwake_folder_option_a_title">Option A — Shizuku Access (Required on Android 14/15/16 phones):</string>
+    <string name="dialog_asterwake_folder_option_a_steps">1. Open the Shizuku app and start it using Wireless Debugging.\n2. Tap the button below and grant Shizuku permission.\n3. The app will automatically access the Asterwake saves folder.</string>
+    <string name="dialog_asterwake_folder_option_a_button">Connect with Shizuku</string>
+    <string name="dialog_asterwake_folder_option_b_title">Option B — Direct SAF picker (Handhelds or custom folder):</string>
+    <string name="dialog_asterwake_folder_option_b_desc">Only if your device allows direct access to Android/data or you use a custom folder.</string>
+    <string name="dialog_asterwake_folder_option_b_button">Open saves or custom folder</string>
 
     <string name="dialog_armsx2_folder_title">Link ARMSX2 (PS2)</string>
     <string name="dialog_armsx2_folder_intro">ARMSX2 stores PlayStation 2 memory cards (memcards/) and quick save states (sstates/) in:\nAndroid/data/come.nanodata.armsx2/files\n\nBoth memory cards and save states are detected and synced automatically to EdenSaveSync/PS2/. Keep regular in-game memory card saves too, as save states (.p2s) are larger and depend on the ARMSX2 version.\n\n⚠️ Shizuku is required to access Android/data on Android 11+ phones (such as Samsung Galaxy), unless you configured a custom ARMSX2 data folder.</string>
@@ -181,10 +191,12 @@
     <string name="msg_folder_linked">Eden folder linked successfully.</string>
     <string name="msg_peanuts_folder_linked">Peanuts Native folder linked successfully.</string>
     <string name="msg_banana_folder_linked">Banana Native folder linked successfully.</string>
+    <string name="msg_asterwake_folder_linked">Asterwake folder linked successfully.</string>
     <string name="msg_armsx2_folder_linked">ARMSX2 folder linked successfully.</string>
     <string name="msg_folder_unlinked">Eden folder unlinked.</string>
     <string name="msg_peanuts_folder_unlinked">Peanuts Native folder unlinked.</string>
     <string name="msg_banana_folder_unlinked">Banana Native folder unlinked.</string>
+    <string name="msg_asterwake_folder_unlinked">Asterwake folder unlinked.</string>
     <string name="msg_armsx2_folder_unlinked">ARMSX2 folder unlinked.</string>
     <string name="msg_shizuku_not_installed">Shizuku is required to access this folder on this device. Please install and start Shizuku first.</string>
     <string name="msg_shizuku_not_running">Shizuku is not running. Open the Shizuku app, start it (Wireless Debugging), and try again.</string>

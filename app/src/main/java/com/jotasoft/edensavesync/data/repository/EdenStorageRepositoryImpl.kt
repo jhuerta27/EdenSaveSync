@@ -33,6 +33,7 @@ class EdenStorageRepositoryImpl @Inject constructor(
         if (prefs.edenTreeUri != null) add(LocalSaveSource.EDEN)
         if (prefs.peanutsTreeUri != null) add(LocalSaveSource.PEANUTS_NATIVE)
         if (prefs.bananaTreeUri != null) add(LocalSaveSource.BANANA_NATIVE)
+        if (prefs.asterwakeTreeUri != null) add(LocalSaveSource.ASTERWAKE)
         if (prefs.armsX2TreeUri != null) add(LocalSaveSource.ARMSX2)
     }
 
@@ -45,6 +46,7 @@ class EdenStorageRepositoryImpl @Inject constructor(
             LocalSaveSource.EDEN -> prefs.edenTreeUri = parsed
             LocalSaveSource.PEANUTS_NATIVE -> prefs.peanutsTreeUri = parsed
             LocalSaveSource.BANANA_NATIVE -> prefs.bananaTreeUri = parsed
+            LocalSaveSource.ASTERWAKE -> prefs.asterwakeTreeUri = parsed
             LocalSaveSource.ARMSX2 -> prefs.armsX2TreeUri = parsed
         }
     }
@@ -213,6 +215,7 @@ class EdenStorageRepositoryImpl @Inject constructor(
         LocalSaveSource.EDEN -> prefs.edenTreeUri
         LocalSaveSource.PEANUTS_NATIVE -> prefs.peanutsTreeUri
         LocalSaveSource.BANANA_NATIVE -> prefs.bananaTreeUri
+        LocalSaveSource.ASTERWAKE -> prefs.asterwakeTreeUri
         LocalSaveSource.ARMSX2 -> prefs.armsX2TreeUri
     }
 }
@@ -276,6 +279,7 @@ internal object MultiSourceStorageHelper {
         LocalSaveSource.EDEN -> "Eden"
         LocalSaveSource.PEANUTS_NATIVE -> "Peanuts Native"
         LocalSaveSource.BANANA_NATIVE -> "Banana Native"
+        LocalSaveSource.ASTERWAKE -> "Asterwake"
         LocalSaveSource.ARMSX2 -> "ARMSX2"
     }
 }

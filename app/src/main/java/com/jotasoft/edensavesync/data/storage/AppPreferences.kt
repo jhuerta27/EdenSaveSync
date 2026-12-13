@@ -70,6 +70,12 @@ class AppPreferences @Inject constructor(
             prefs.edit { putString("banana_tree_uri", value?.toString()) }
         }
 
+    var asterwakeTreeUri: Uri?
+        get() = prefs.getString("asterwake_tree_uri", null)?.toUri()
+        set(value) {
+            prefs.edit { putString("asterwake_tree_uri", value?.toString()) }
+        }
+
     var armsX2TreeUri: Uri?
         get() = prefs.getString("armsx2_tree_uri", null)?.toUri()
         set(value) {

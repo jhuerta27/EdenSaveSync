@@ -8,7 +8,7 @@ import kotlin.system.exitProcess
 /**
  * Servicio ejecutado dentro del proceso privilegiado de Shizuku (`shell`) para leer y escribir
  * carpetas de guardados restringidas dentro de `/storage/emulated/0/Android/data/`
- * (Peanuts Native, Banana Native y ARMSX2).
+ * (Peanuts Native, Banana Native, Asterwake y ARMSX2).
  */
 @Keep
 class ShizukuFileService : IShizukuFileService.Stub {
