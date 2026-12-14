@@ -508,9 +508,17 @@ internal object ShizukuFileHelper {
                 return false
             }
 
-            val existingToReplace = when (category) {
+            val allMatching = when (category) {
                 ArmsX1SaveLayout.SaveCategory.MEMCARD -> findArmsX1MemcardEntries(targetSubdir, normalized, backend)
                 ArmsX1SaveLayout.SaveCategory.SAVE_STATE -> findArmsX1SaveStateFiles(targetSubdir, normalized, backend)
+            }
+            val incomingLowerNames = stagedTopLevel.mapTo(HashSet()) { it.name.lowercase() }
+            // Si varias tarjetas distintas colisionan en el mismo ID normalizado (p. ej. `my card.mcd` y `my_card.mcd`),
+            // reemplazar únicamente la que coincide por nombre con el ZIP entrante para no borrar la otra sin respaldo.
+            val existingToReplace = if (category == ArmsX1SaveLayout.SaveCategory.MEMCARD && allMatching.size > 1) {
+                allMatching.filter { it.name.lowercase() in incomingLowerNames }
+            } else {
+                allMatching
             }
             val replaceableLowerNames = existingToReplace.mapTo(HashSet()) { it.name.lowercase() }
             val existingByLowerName = targetSubdir.listFiles().orEmpty()
@@ -527,10 +535,7 @@ internal object ShizukuFileHelper {
                 if (!oldContainer.mkdirs()) return false
                 displacedBackupDir = oldContainer
                 for (existing in existingToReplace) {
-                    val destOld = File(oldContainer, existing.name)
-                    if (existing.renameTo(destOld)) {
-                        displacedNames.add(existing.name)
-                    } else if (!existing.deleteRecursively()) {
+                    if (!displaceExistingEntry(existing, oldContainer, displacedNames)) {
                         rollbackArmsX2Import(targetSubdir, placedTargets, displacedBackupDir, displacedNames)
                         return false
                     }
@@ -683,9 +688,28 @@ internal object ShizukuFileHelper {
         if (backend != ArmsX1SaveLayout.StorageBackend.PSXLAB) return emptyList()
         val serial = files
             .sortedBy { it.name }
-            .firstOrNull { ArmsX1SaveLayout.isPsxLabBinaryStateFile(it.name) }
-            ?.let(Ps1MemcardInspector::inspectPsxLabStateFile)
+            .filter { ArmsX1SaveLayout.isPsxLabBinaryStateFile(it.name) }
+            .firstNotNullOfOrNull(Ps1MemcardInspector::inspectPsxLabStateFile)
         return listOfNotNull(serial)
+    }
+
+    private fun displaceExistingEntry(
+        existing: File,
+        oldContainer: File,
+        displacedNames: MutableList<String>
+    ): Boolean {
+        val destOld = File(oldContainer, existing.name)
+        if (existing.renameTo(destOld)) {
+            displacedNames.add(existing.name)
+            return true
+        }
+        val copied = runCatching { existing.copyRecursively(destOld, overwrite = true) }.getOrDefault(false)
+        if (!copied) {
+            if (destOld.exists()) runCatching { destOld.deleteRecursively() }
+            return false
+        }
+        displacedNames.add(existing.name)
+        return existing.deleteRecursively()
     }
 
     fun scanArmsX3Saves(
@@ -841,8 +865,8 @@ internal object ShizukuFileHelper {
 
         val buffer = ByteArray(IO_BUFFER_SIZE)
         val zippedCount = ZipOutputStream(BufferedOutputStream(FileOutputStream(targetZipFile))).use { zos ->
-            if (category == ArmsX3SaveLayout.SaveCategory.SAVE_STATE) {
-                // Los archivos .SAVESTAT.zst / .gz ya vienen comprimidos internamente
+            if (category == ArmsX3SaveLayout.SaveCategory.SAVE_STATE && areAllPs3StatesPreCompressed(dirsToZip)) {
+                // Evitar recomprimir si todos los save states ya son .SAVESTAT.zst / .gz
                 zos.setLevel(Deflater.NO_COMPRESSION)
             }
             var count = 0
@@ -869,7 +893,7 @@ internal object ShizukuFileHelper {
         if (!sourceZipFile.exists() || sourceZipFile.length() <= 22L) return false
         val normalized = titleId.trim().uppercase()
         val category = ArmsX3SaveLayout.categoryOf(normalized) ?: return false
-        val targetSubdir = resolveArmsX3ImportDir(filesDir, category) ?: return false
+        val targetSubdir = resolveArmsX3ImportDir(filesDir, category, normalized) ?: return false
 
         val timestamp = System.currentTimeMillis()
         val stagingDir = File(targetSubdir, ".tmp_${normalized}_$timestamp")
@@ -963,10 +987,7 @@ internal object ShizukuFileHelper {
                 if (!oldContainer.mkdirs()) return false
                 displacedBackupDir = oldContainer
                 for (existing in existingToReplace) {
-                    val destOld = File(oldContainer, existing.name)
-                    if (existing.renameTo(destOld)) {
-                        displacedNames.add(existing.name)
-                    } else if (!existing.deleteRecursively()) {
+                    if (!displaceExistingEntry(existing, oldContainer, displacedNames)) {
                         rollbackArmsX2Import(targetSubdir, placedTargets, displacedBackupDir, displacedNames)
                         return false
                     }
@@ -1093,69 +1114,150 @@ internal object ShizukuFileHelper {
         }.distinctBy { it.absolutePath }
     }
 
-    private fun resolveArmsX3ImportDir(rootDir: File, category: ArmsX3SaveLayout.SaveCategory): File? {
+    private fun resolveArmsX3ImportDir(
+        rootDir: File,
+        category: ArmsX3SaveLayout.SaveCategory,
+        normalizedTitleId: String
+    ): File? {
         val rootName = rootDir.name
         return when (category) {
-            ArmsX3SaveLayout.SaveCategory.SAVE_DATA -> when {
-                rootName.equals(ArmsX3SaveLayout.SAVEDATA_DIR, ignoreCase = true) ->
-                    if (rootDir.exists() || rootDir.mkdirs()) rootDir else null
-                rootName.equals(ArmsX3SaveLayout.SAVESTATES_DIR, ignoreCase = true) ||
-                    rootName.equals(ArmsX3SaveLayout.LEGACY_SSTATES_DIR, ignoreCase = true) -> null
-                ArmsX3SaveLayout.isUserIdDirName(rootName) ->
-                    findOrCreateChildDir(rootDir, ArmsX3SaveLayout.SAVEDATA_DIR, createIfMissing = true)
-                rootName.equals(ArmsX3SaveLayout.HOME_DIR, ignoreCase = true) ->
-                    resolveOrCreateUserSaveDataDir(rootDir)
-                rootName.equals(ArmsX3SaveLayout.DEV_HDD0_DIR, ignoreCase = true) -> {
-                    val home = findOrCreateChildDir(rootDir, ArmsX3SaveLayout.HOME_DIR, createIfMissing = true)
-                        ?: return null
-                    resolveOrCreateUserSaveDataDir(home)
+            ArmsX3SaveLayout.SaveCategory.SAVE_DATA -> {
+                val existingDirs = resolveArmsX3SaveDataDirs(rootDir)
+                existingDirs
+                    .mapNotNull { dir ->
+                        val matches = findArmsX3SaveDataDirs(dir, normalizedTitleId)
+                        if (matches.isEmpty()) null else dir to computeDirectoriesGroupStats(matches).lastModifiedMs
+                    }
+                    .maxByOrNull { it.second }
+                    ?.first
+                    ?.let { return it }
+
+                if (existingDirs.isNotEmpty()) {
+                    return selectPreferredSaveDataDir(existingDirs)
                 }
-                rootName.equals(ArmsX3SaveLayout.CONFIG_DIR, ignoreCase = true) -> {
-                    val hdd0 = findOrCreateChildDir(rootDir, ArmsX3SaveLayout.DEV_HDD0_DIR, createIfMissing = true)
-                        ?: return null
-                    val home = findOrCreateChildDir(hdd0, ArmsX3SaveLayout.HOME_DIR, createIfMissing = true)
-                        ?: return null
-                    resolveOrCreateUserSaveDataDir(home)
-                }
-                else -> {
-                    val filesBase = resolveArmsX3FilesBase(rootDir)
-                    val config = findOrCreateChildDir(filesBase, ArmsX3SaveLayout.CONFIG_DIR, createIfMissing = true)
-                        ?: return null
-                    val hdd0 = findOrCreateChildDir(config, ArmsX3SaveLayout.DEV_HDD0_DIR, createIfMissing = true)
-                        ?: return null
-                    val home = findOrCreateChildDir(hdd0, ArmsX3SaveLayout.HOME_DIR, createIfMissing = true)
-                        ?: return null
-                    resolveOrCreateUserSaveDataDir(home)
+
+                when {
+                    rootName.equals(ArmsX3SaveLayout.SAVEDATA_DIR, ignoreCase = true) ->
+                        if (rootDir.exists() || rootDir.mkdirs()) rootDir else null
+                    rootName.equals(ArmsX3SaveLayout.SAVESTATES_DIR, ignoreCase = true) ||
+                        rootName.equals(ArmsX3SaveLayout.LEGACY_SSTATES_DIR, ignoreCase = true) -> null
+                    ArmsX3SaveLayout.isUserIdDirName(rootName) ->
+                        findOrCreateChildDir(rootDir, ArmsX3SaveLayout.SAVEDATA_DIR, createIfMissing = true)
+                    rootName.equals(ArmsX3SaveLayout.HOME_DIR, ignoreCase = true) ->
+                        resolveOrCreateUserSaveDataDir(rootDir)
+                    rootName.equals(ArmsX3SaveLayout.DEV_HDD0_DIR, ignoreCase = true) -> {
+                        val home = findOrCreateChildDir(rootDir, ArmsX3SaveLayout.HOME_DIR, createIfMissing = true)
+                            ?: return null
+                        resolveOrCreateUserSaveDataDir(home)
+                    }
+                    rootName.equals(ArmsX3SaveLayout.CONFIG_DIR, ignoreCase = true) -> {
+                        val hdd0 = findOrCreateChildDir(rootDir, ArmsX3SaveLayout.DEV_HDD0_DIR, createIfMissing = true)
+                            ?: return null
+                        val home = findOrCreateChildDir(hdd0, ArmsX3SaveLayout.HOME_DIR, createIfMissing = true)
+                            ?: return null
+                        resolveOrCreateUserSaveDataDir(home)
+                    }
+                    else -> {
+                        val filesBase = resolveArmsX3FilesBase(rootDir)
+                        val existingDirectHdd0 = findOrCreateChildDir(
+                            filesBase,
+                            ArmsX3SaveLayout.DEV_HDD0_DIR,
+                            createIfMissing = false
+                        )
+                        val existingConfigHdd0 = findOrCreateChildDir(
+                            filesBase,
+                            ArmsX3SaveLayout.CONFIG_DIR,
+                            createIfMissing = false
+                        )?.let { findOrCreateChildDir(it, ArmsX3SaveLayout.DEV_HDD0_DIR, createIfMissing = false) }
+                        val hdd0 = existingConfigHdd0
+                            ?: existingDirectHdd0
+                            ?: findOrCreateChildDir(filesBase, ArmsX3SaveLayout.CONFIG_DIR, createIfMissing = true)
+                                ?.let { findOrCreateChildDir(it, ArmsX3SaveLayout.DEV_HDD0_DIR, createIfMissing = true) }
+                            ?: return null
+                        val home = findOrCreateChildDir(hdd0, ArmsX3SaveLayout.HOME_DIR, createIfMissing = true)
+                            ?: return null
+                        resolveOrCreateUserSaveDataDir(home)
+                    }
                 }
             }
-            ArmsX3SaveLayout.SaveCategory.SAVE_STATE -> when {
-                rootName.equals(ArmsX3SaveLayout.SAVESTATES_DIR, ignoreCase = true) ||
-                    rootName.equals(ArmsX3SaveLayout.LEGACY_SSTATES_DIR, ignoreCase = true) ->
-                    if (rootDir.exists() || rootDir.mkdirs()) rootDir else null
-                rootName.equals(ArmsX3SaveLayout.SAVEDATA_DIR, ignoreCase = true) ||
-                    rootName.equals(ArmsX3SaveLayout.DEV_HDD0_DIR, ignoreCase = true) ||
-                    rootName.equals(ArmsX3SaveLayout.HOME_DIR, ignoreCase = true) ||
-                    ArmsX3SaveLayout.isUserIdDirName(rootName) -> null
-                rootName.equals(ArmsX3SaveLayout.CONFIG_DIR, ignoreCase = true) ->
-                    findOrCreateChildDir(rootDir, ArmsX3SaveLayout.SAVESTATES_DIR, createIfMissing = true)
-                else -> {
-                    val filesBase = resolveArmsX3FilesBase(rootDir)
-                    val config = findOrCreateChildDir(filesBase, ArmsX3SaveLayout.CONFIG_DIR, createIfMissing = true)
-                        ?: return null
-                    findOrCreateChildDir(config, ArmsX3SaveLayout.SAVESTATES_DIR, createIfMissing = true)
+            ArmsX3SaveLayout.SaveCategory.SAVE_STATE -> {
+                val existingRoots = resolveArmsX3SaveStateRoots(rootDir)
+                existingRoots
+                    .mapNotNull { root ->
+                        val matches = findArmsX3SaveStateDirs(root, normalizedTitleId).filter(::containsPs3SaveStateFile)
+                        if (matches.isEmpty()) null else root to computeDirectoriesGroupStats(matches).lastModifiedMs
+                    }
+                    .maxByOrNull { it.second }
+                    ?.first
+                    ?.let { return it }
+
+                if (existingRoots.isNotEmpty()) {
+                    return existingRoots.first()
+                }
+
+                when {
+                    rootName.equals(ArmsX3SaveLayout.SAVESTATES_DIR, ignoreCase = true) ||
+                        rootName.equals(ArmsX3SaveLayout.LEGACY_SSTATES_DIR, ignoreCase = true) ->
+                        if (rootDir.exists() || rootDir.mkdirs()) rootDir else null
+                    rootName.equals(ArmsX3SaveLayout.SAVEDATA_DIR, ignoreCase = true) ||
+                        rootName.equals(ArmsX3SaveLayout.DEV_HDD0_DIR, ignoreCase = true) ||
+                        rootName.equals(ArmsX3SaveLayout.HOME_DIR, ignoreCase = true) ||
+                        ArmsX3SaveLayout.isUserIdDirName(rootName) -> null
+                    rootName.equals(ArmsX3SaveLayout.CONFIG_DIR, ignoreCase = true) ->
+                        findOrCreateChildDir(rootDir, ArmsX3SaveLayout.SAVESTATES_DIR, createIfMissing = true)
+                    else -> {
+                        val filesBase = resolveArmsX3FilesBase(rootDir)
+                        val config = findOrCreateChildDir(filesBase, ArmsX3SaveLayout.CONFIG_DIR, createIfMissing = true)
+                            ?: return null
+                        findOrCreateChildDir(config, ArmsX3SaveLayout.SAVESTATES_DIR, createIfMissing = true)
+                    }
                 }
             }
         }
     }
 
+    private fun selectPreferredSaveDataDir(dirs: List<File>): File =
+        dirs.maxWith(
+            compareBy<File> { dir ->
+                dir.listFiles().orEmpty().count { it.isDirectory && !ArmsX3SaveLayout.isIgnoredEntryName(it.name) }
+            }.thenBy { dir ->
+                if (dir.parentFile?.name == ArmsX3SaveLayout.DEFAULT_USER_ID) 1 else 0
+            }.thenByDescending { dir ->
+                dir.parentFile?.name.orEmpty()
+            }
+        )
+
     private fun resolveOrCreateUserSaveDataDir(homeDir: File): File? {
-        val existingUser = homeDir.listFiles().orEmpty()
+        val userDirs = homeDir.listFiles().orEmpty()
             .filter { it.isDirectory && ArmsX3SaveLayout.isUserIdDirName(it.name) }
-            .minByOrNull { it.name }
+        val existingUser = userDirs.maxWithOrNull(
+            compareBy<File> { user ->
+                val sd = findOrCreateChildDir(user, ArmsX3SaveLayout.SAVEDATA_DIR, createIfMissing = false)
+                sd?.listFiles().orEmpty().count { it.isDirectory && !ArmsX3SaveLayout.isIgnoredEntryName(it.name) }
+            }.thenBy { user ->
+                if (user.name == ArmsX3SaveLayout.DEFAULT_USER_ID) 1 else 0
+            }.thenByDescending { it.name }
+        )
         val userDir = existingUser
             ?: findOrCreateChildDir(homeDir, ArmsX3SaveLayout.DEFAULT_USER_ID, createIfMissing = true)
             ?: return null
         return findOrCreateChildDir(userDir, ArmsX3SaveLayout.SAVEDATA_DIR, createIfMissing = true)
+    }
+
+    private fun areAllPs3StatesPreCompressed(dirs: List<File>): Boolean {
+        var foundAnyState = false
+        fun check(dir: File): Boolean {
+            for (child in dir.listFiles().orEmpty()) {
+                if (child.isDirectory) {
+                    if (!check(child)) return false
+                } else if (ArmsX3SaveLayout.isSaveStateFileName(child.name)) {
+                    foundAnyState = true
+                    if (!ArmsX3SaveLayout.isCompressedSaveStateFileName(child.name)) return false
+                }
+            }
+            return true
+        }
+        return dirs.all(::check) && foundAnyState
     }
 
     private fun findArmsX3SaveDataDirs(savedataDir: File, normalizedTitleId: String): List<File> =

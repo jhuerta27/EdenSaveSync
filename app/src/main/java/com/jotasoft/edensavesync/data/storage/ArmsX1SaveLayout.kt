@@ -44,11 +44,11 @@ internal object ArmsX1SaveLayout {
 
     private val PS1_SERIAL_PREFIX_REGEX = Regex("^([A-Za-z]{4})[-_](\\d{3})\\.?(\\d{2})(?=[\\s._(-]|$)")
     private val PSXLAB_STATE_FILE_REGEX = Regex(
-        "^([0-9A-Fa-f]{64})-(?:autosave|[0-9])\\.psxlabstate(\\.png)?$",
+        "^([0-9A-Fa-f]{64})-(?:autosave|\\d{1,3})\\.psxlabstate(\\.png)?$",
         RegexOption.IGNORE_CASE
     )
     private val SWAN_STATE_FILE_REGEX = Regex(
-        "^(.+?)-(?:autosave|[0-9])\\.swanstate(\\.(?:png|game))?$",
+        "^(.+?)-(?:autosave|\\d{1,3})\\.swanstate(\\.(?:png|game))?$",
         RegexOption.IGNORE_CASE
     )
     private val SWAN_IDENTITY_HASH_SUFFIX_REGEX = Regex("-[0-9a-f]{1,16}$", RegexOption.IGNORE_CASE)
@@ -208,6 +208,15 @@ internal object ArmsX1SaveLayout {
                 }
                 val ext = effectiveName.substringAfterLast('.', "").lowercase()
                 if (ext !in CLASSIC_SSTATE_EXTENSIONS) return null
+
+                // Detectar serial PS1 antes de retirar el sufijo de ranura para no truncar
+                // nombres en formato punto sin sufijo de slot (p. ej. `SLUS_007.07.p1s`).
+                val serialMatch = PS1_SERIAL_PREFIX_REGEX.find(effectiveName)
+                if (serialMatch != null) {
+                    val prefix = serialMatch.groupValues[1].uppercase()
+                    val digits = serialMatch.groupValues[2] + serialMatch.groupValues[3]
+                    return "$SSTATE_PREFIX$prefix-$digits".takeIf(::isValidPs1DriveTitleId)
+                }
 
                 var stem = effectiveName.substringBeforeLast('.').trim()
                 stem = SSTATE_SLOT_SUFFIX_REGEX.replace(stem, "").trim()

@@ -373,7 +373,7 @@ class EdenStorageManager @Inject constructor(
             ?: targetContainerDir.createDirectory(normalizedTitleId)
             ?: return false
 
-        targetTitleDir.listFiles().forEach(::deleteRecursively)
+        targetTitleDir.listFiles().forEach { deleteRecursively(it) }
 
         val dirCache = mutableMapOf("" to targetTitleDir)
 
@@ -539,11 +539,53 @@ class EdenStorageManager @Inject constructor(
             ?: zeroDir.createDirectory(defaultProfileName)
     }
 
-    private fun deleteRecursively(doc: DocumentFile) {
+    private fun deleteRecursively(doc: DocumentFile): Boolean {
+        var allDeleted = true
         if (doc.isDirectory) {
-            doc.listFiles().forEach(::deleteRecursively)
+            for (child in doc.listFiles()) {
+                if (!deleteRecursively(child)) {
+                    allDeleted = false
+                }
+            }
         }
-        doc.delete()
+        return doc.delete() && allDeleted
+    }
+
+    private fun createExactDocumentFile(
+        parentDir: DocumentFile,
+        mimeType: String,
+        fileName: String,
+        dirPath: String
+    ): DocumentFile {
+        val existingConflict = parentDir.findFile(fileName)
+        if (existingConflict != null) {
+            if (existingConflict.isDirectory) {
+                throw IllegalStateException(
+                    "Conflicto de ruta: ya existe una carpeta llamada '$fileName' donde se esperaba un archivo."
+                )
+            }
+            if (!existingConflict.delete()) {
+                throw IllegalStateException("No se pudo reemplazar el archivo existente '$fileName' en $dirPath")
+            }
+        }
+
+        var targetDoc = parentDir.createFile(mimeType, fileName)
+            ?: parentDir.createFile("application/octet-stream", fileName)
+            ?: throw IllegalStateException("No se pudo crear el archivo $fileName en $dirPath")
+
+        // Proteger frente a proveedores SAF OEM que añaden `.bin` o sufijos ` (1)`
+        if (!targetDoc.name.equals(fileName, ignoreCase = true)) {
+            if (targetDoc.renameTo(fileName)) {
+                targetDoc = parentDir.findFile(fileName) ?: targetDoc
+            }
+        }
+        if (!targetDoc.name.equals(fileName, ignoreCase = true)) {
+            runCatching { targetDoc.delete() }
+            throw IllegalStateException(
+                "El proveedor SAF creó '${targetDoc.name}' en lugar de '$fileName'."
+            )
+        }
+        return targetDoc
     }
 
     private fun countSaveFiles(dir: DocumentFile): Int {
@@ -866,7 +908,7 @@ class EdenStorageManager @Inject constructor(
     }
 
     private fun importArmsX1SaveFromZip(
-        treeUri: Uri,
+        @Suppress("UNUSED_PARAMETER") treeUri: Uri,
         rootDoc: DocumentFile,
         normalizedTitleId: String,
         sourceZipFile: File
@@ -880,15 +922,21 @@ class EdenStorageManager @Inject constructor(
 
         val targetSubdir = resolveArmsX1Subdir(rootDoc, category, backend, createIfMissing = true) ?: return false
 
-        val existingToDelete = when (category) {
+        val allMatching = when (category) {
             ArmsX1SaveLayout.SaveCategory.MEMCARD -> findArmsX1MemcardDocs(targetSubdir, normalizedTitleId, backend)
             ArmsX1SaveLayout.SaveCategory.SAVE_STATE -> findArmsX1SaveStateDocs(targetSubdir, normalizedTitleId, backend)
+        }
+        val incomingTopLevelNames = collectArmsX1ZipTopLevelNames(sourceZipFile, normalizedTitleId)
+        val incomingLowerNames = incomingTopLevelNames.mapTo(HashSet()) { it.lowercase() }
+        val existingToDelete = if (category == ArmsX1SaveLayout.SaveCategory.MEMCARD && allMatching.size > 1) {
+            allMatching.filter { it.name?.lowercase() in incomingLowerNames }
+        } else {
+            allMatching
         }
         val replaceableLowerNames = existingToDelete.mapNotNull { it.name?.lowercase() }.toSet()
         val existingByLowerName = targetSubdir.listFiles()
             .mapNotNull { doc -> doc.name?.lowercase()?.let { it to doc } }
             .toMap()
-        val incomingTopLevelNames = collectArmsX1ZipTopLevelNames(sourceZipFile, normalizedTitleId)
         for (incomingName in incomingTopLevelNames) {
             val lower = incomingName.lowercase()
             val conflicting = existingByLowerName[lower]
@@ -898,13 +946,30 @@ class EdenStorageManager @Inject constructor(
                 )
             }
         }
-        val backupFile = if (existingToDelete.isNotEmpty()) {
-            createLocalBackupIfPresent(treeUri, normalizedTitleId, LocalSaveSource.ARMSX1)
+        val hasExportableExisting = when (category) {
+            ArmsX1SaveLayout.SaveCategory.MEMCARD -> existingToDelete.any { computeArmsX2MemcardStats(it).fileCount > 0 }
+            ArmsX1SaveLayout.SaveCategory.SAVE_STATE -> existingToDelete.any { doc ->
+                doc.name?.let { ArmsX1SaveLayout.isPrimarySaveStateFile(it, backend) } == true
+            }
+        }
+        val backupFile = if (hasExportableExisting) {
+            createLocalBackupFromDocs(
+                titleId = normalizedTitleId,
+                console = ConsolePlatform.PS1
+            ) { backupZip ->
+                exportArmsX1DocsToZip(existingToDelete, category, backupZip)
+            } ?: throw IllegalStateException(
+                "No se pudo crear la copia de seguridad local previa para $normalizedTitleId; se cancela la importación."
+            )
         } else {
             null
         }
 
-        existingToDelete.forEach(::deleteRecursively)
+        if (existingToDelete.any { !deleteRecursively(it) }) {
+            throw IllegalStateException(
+                "No se pudieron eliminar por completo los archivos anteriores de $normalizedTitleId."
+            )
+        }
 
         try {
             extractArmsX1ZipIntoDocumentSubdir(targetSubdir, normalizedTitleId, sourceZipFile)
@@ -915,10 +980,11 @@ class EdenStorageManager @Inject constructor(
                     val partialToClean = when (category) {
                         ArmsX1SaveLayout.SaveCategory.MEMCARD ->
                             findArmsX1MemcardDocs(targetSubdir, normalizedTitleId, backend)
+                                .filter { it.name?.lowercase() in incomingLowerNames }
                         ArmsX1SaveLayout.SaveCategory.SAVE_STATE ->
                             findArmsX1SaveStateDocs(targetSubdir, normalizedTitleId, backend)
                     }
-                    partialToClean.forEach(::deleteRecursively)
+                    partialToClean.forEach { deleteRecursively(it) }
                     extractArmsX1ZipIntoDocumentSubdir(targetSubdir, normalizedTitleId, backupFile)
                 }
             }
@@ -990,24 +1056,7 @@ class EdenStorageManager @Inject constructor(
                                 "application/octet-stream"
                             }
 
-                            val existingConflict = parentDir.findFile(fileName)
-                            if (existingConflict != null && existingConflict.isDirectory) {
-                                throw IllegalStateException(
-                                    "Conflicto de ruta: ya existe una carpeta llamada '$fileName' donde se esperaba un archivo."
-                                )
-                            }
-
-                            var targetDoc = parentDir.createFile(mimeType, fileName)
-                                ?: parentDir.createFile("application/octet-stream", fileName)
-                                ?: parentDir.findFile(fileName)
-                                ?: throw IllegalStateException("No se pudo crear el archivo $fileName en $dirPath")
-
-                            // Proteger frente a proveedores SAF OEM que añaden `.bin` a extensiones desconocidas (.mcd/.psxlabstate)
-                            if (targetDoc.name != fileName) {
-                                if (targetDoc.renameTo(fileName)) {
-                                    targetDoc = parentDir.findFile(fileName) ?: targetDoc
-                                }
-                            }
+                            val targetDoc = createExactDocumentFile(parentDir, mimeType, fileName, dirPath)
 
                             context.contentResolver.openOutputStream(targetDoc.uri, "w")?.use { out ->
                                 var read: Int
@@ -1023,6 +1072,77 @@ class EdenStorageManager @Inject constructor(
                 entry = zis.nextEntry
             }
         }
+    }
+
+    private fun createLocalBackupFromDocs(
+        titleId: String,
+        console: ConsolePlatform,
+        exporter: (File) -> Boolean
+    ): File? = runCatching {
+        val backupDir = backupDirFor(titleId, console).apply { mkdirs() }
+        val backupFile = File(backupDir, "backup_${System.currentTimeMillis()}.zip")
+        val exported = exporter(backupFile)
+        if (!exported || backupFile.length() <= 22L) {
+            if (backupFile.exists()) backupFile.delete()
+            null
+        } else {
+            backupDir.listFiles { f -> f.extension == "zip" }
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(maxBackupsFor(console))
+                ?.forEach { it.delete() }
+            backupFile
+        }
+    }.getOrNull()
+
+    private fun exportArmsX1DocsToZip(
+        docs: List<DocumentFile>,
+        category: ArmsX1SaveLayout.SaveCategory,
+        targetZipFile: File
+    ): Boolean {
+        if (docs.isEmpty()) return false
+        targetZipFile.parentFile?.mkdirs()
+        if (targetZipFile.exists()) targetZipFile.delete()
+
+        val buffer = ByteArray(IO_BUFFER_SIZE)
+        val zippedFileCount = when (category) {
+            ArmsX1SaveLayout.SaveCategory.MEMCARD -> {
+                val targetDoc = if (docs.size == 1) {
+                    docs.first()
+                } else {
+                    docs.maxByOrNull { computeArmsX2MemcardStats(it).lastModifiedMs } ?: return false
+                }
+                val entryName = targetDoc.name ?: return false
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(targetZipFile))).use { zos ->
+                    if (targetDoc.isDirectory) {
+                        val dirEntry = ZipEntry("$entryName/").apply {
+                            val mod = targetDoc.lastModified()
+                            if (mod > 0L) time = mod
+                        }
+                        zos.putNextEntry(dirEntry)
+                        zos.closeEntry()
+                        zipDocumentDirectory(targetDoc, entryName, zos, buffer)
+                    } else {
+                        zipSingleDocumentFile(targetDoc, entryName, zos, buffer)
+                    }
+                }
+            }
+            ArmsX1SaveLayout.SaveCategory.SAVE_STATE -> {
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(targetZipFile))).use { zos ->
+                    zos.setLevel(Deflater.NO_COMPRESSION)
+                    var count = 0
+                    for (doc in docs.sortedBy { it.name.orEmpty() }) {
+                        val entryName = doc.name ?: continue
+                        count += zipSingleDocumentFile(doc, entryName, zos, buffer)
+                    }
+                    count
+                }
+            }
+        }
+        if (zippedFileCount == 0 || !targetZipFile.exists() || targetZipFile.length() <= 22L) {
+            targetZipFile.delete()
+            return false
+        }
+        return true
     }
 
     private fun collectArmsX1ZipTopLevelNames(
@@ -1072,10 +1192,17 @@ class EdenStorageManager @Inject constructor(
             return Ps1MemcardInspector.inspectFolderEntryNames(childNames)
         }
         return runCatching {
-            context.contentResolver.openFileDescriptor(doc.uri, "r")?.use { pfd ->
-                FileInputStream(pfd.fileDescriptor).use { fis ->
-                    val size = doc.length().takeIf { it > 0L } ?: pfd.statSize
-                    Ps1MemcardInspector.inspectFileChannel(fis.channel, size)
+            val size = doc.length()
+            if (size >= Ps1MemcardInspector.RAW_MEMCARD_SIZE) {
+                context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                    Ps1MemcardInspector.inspectInputStream(input, size)
+                }
+            } else {
+                context.contentResolver.openFileDescriptor(doc.uri, "r")?.use { pfd ->
+                    FileInputStream(pfd.fileDescriptor).use { fis ->
+                        val effectiveSize = size.takeIf { it > 0L } ?: pfd.statSize
+                        Ps1MemcardInspector.inspectInputStream(fis, effectiveSize)
+                    }
                 }
             }
         }.getOrNull() ?: Ps1MemcardInspection(isValidPs1Image = false, isEmpty = false, gameSerials = emptyList())
@@ -1086,15 +1213,16 @@ class EdenStorageManager @Inject constructor(
         backend: ArmsX1SaveLayout.StorageBackend
     ): List<String> {
         if (backend != ArmsX1SaveLayout.StorageBackend.PSXLAB) return emptyList()
-        val stateDoc = docs
+        val serial = docs
             .sortedBy { it.name.orEmpty() }
-            .firstOrNull { doc -> doc.name?.let(ArmsX1SaveLayout::isPsxLabBinaryStateFile) == true }
-            ?: return emptyList()
-        val serial = runCatching {
-            context.contentResolver.openInputStream(stateDoc.uri)?.use { input ->
-                Ps1MemcardInspector.inspectPsxLabStateStream(BufferedInputStream(input, 512))
+            .filter { doc -> doc.name?.let(ArmsX1SaveLayout::isPsxLabBinaryStateFile) == true }
+            .firstNotNullOfOrNull { stateDoc ->
+                runCatching {
+                    context.contentResolver.openInputStream(stateDoc.uri)?.use { input ->
+                        Ps1MemcardInspector.inspectPsxLabStateStream(BufferedInputStream(input, 512))
+                    }
+                }.getOrNull()
             }
-        }.getOrNull()
         return listOfNotNull(serial)
     }
 
@@ -1192,64 +1320,126 @@ class EdenStorageManager @Inject constructor(
 
     private fun resolveArmsX3ImportDoc(
         rootDoc: DocumentFile,
-        category: ArmsX3SaveLayout.SaveCategory
+        category: ArmsX3SaveLayout.SaveCategory,
+        normalizedTitleId: String
     ): DocumentFile? {
         val rootName = rootDoc.name.orEmpty()
         return when (category) {
-            ArmsX3SaveLayout.SaveCategory.SAVE_DATA -> when {
-                rootName.equals(ArmsX3SaveLayout.SAVEDATA_DIR, ignoreCase = true) -> rootDoc
-                rootName.equals(ArmsX3SaveLayout.SAVESTATES_DIR, ignoreCase = true) ||
-                    rootName.equals(ArmsX3SaveLayout.LEGACY_SSTATES_DIR, ignoreCase = true) -> null
-                ArmsX3SaveLayout.isUserIdDirName(rootName) ->
-                    findOrCreateDocumentChildDir(rootDoc, ArmsX3SaveLayout.SAVEDATA_DIR, createIfMissing = true)
-                rootName.equals(ArmsX3SaveLayout.HOME_DIR, ignoreCase = true) ->
-                    resolveOrCreateUserSaveDataDoc(rootDoc)
-                rootName.equals(ArmsX3SaveLayout.DEV_HDD0_DIR, ignoreCase = true) -> {
-                    val home = findOrCreateDocumentChildDir(rootDoc, ArmsX3SaveLayout.HOME_DIR, createIfMissing = true)
-                        ?: return null
-                    resolveOrCreateUserSaveDataDoc(home)
+            ArmsX3SaveLayout.SaveCategory.SAVE_DATA -> {
+                val existingDocs = resolveArmsX3SaveDataDocs(rootDoc)
+                existingDocs
+                    .mapNotNull { (_, dir) ->
+                        val matches = findArmsX3SaveDataDocs(dir, normalizedTitleId)
+                        if (matches.isEmpty()) null else dir to computeDocumentDirectoriesGroupStats(matches).lastModifiedMs
+                    }
+                    .maxByOrNull { it.second }
+                    ?.first
+                    ?.let { return it }
+
+                if (existingDocs.isNotEmpty()) {
+                    return selectPreferredSaveDataDoc(existingDocs)
                 }
-                rootName.equals(ArmsX3SaveLayout.CONFIG_DIR, ignoreCase = true) -> {
-                    val hdd0 = findOrCreateDocumentChildDir(rootDoc, ArmsX3SaveLayout.DEV_HDD0_DIR, createIfMissing = true)
-                        ?: return null
-                    val home = findOrCreateDocumentChildDir(hdd0, ArmsX3SaveLayout.HOME_DIR, createIfMissing = true)
-                        ?: return null
-                    resolveOrCreateUserSaveDataDoc(home)
-                }
-                else -> {
-                    val filesBase = resolveArmsX3FilesBaseDoc(rootDoc)
-                    val config = findOrCreateDocumentChildDir(filesBase, ArmsX3SaveLayout.CONFIG_DIR, createIfMissing = true)
-                        ?: return null
-                    val hdd0 = findOrCreateDocumentChildDir(config, ArmsX3SaveLayout.DEV_HDD0_DIR, createIfMissing = true)
-                        ?: return null
-                    val home = findOrCreateDocumentChildDir(hdd0, ArmsX3SaveLayout.HOME_DIR, createIfMissing = true)
-                        ?: return null
-                    resolveOrCreateUserSaveDataDoc(home)
+
+                when {
+                    rootName.equals(ArmsX3SaveLayout.SAVEDATA_DIR, ignoreCase = true) -> rootDoc
+                    rootName.equals(ArmsX3SaveLayout.SAVESTATES_DIR, ignoreCase = true) ||
+                        rootName.equals(ArmsX3SaveLayout.LEGACY_SSTATES_DIR, ignoreCase = true) -> null
+                    ArmsX3SaveLayout.isUserIdDirName(rootName) ->
+                        findOrCreateDocumentChildDir(rootDoc, ArmsX3SaveLayout.SAVEDATA_DIR, createIfMissing = true)
+                    rootName.equals(ArmsX3SaveLayout.HOME_DIR, ignoreCase = true) ->
+                        resolveOrCreateUserSaveDataDoc(rootDoc)
+                    rootName.equals(ArmsX3SaveLayout.DEV_HDD0_DIR, ignoreCase = true) -> {
+                        val home = findOrCreateDocumentChildDir(rootDoc, ArmsX3SaveLayout.HOME_DIR, createIfMissing = true)
+                            ?: return null
+                        resolveOrCreateUserSaveDataDoc(home)
+                    }
+                    rootName.equals(ArmsX3SaveLayout.CONFIG_DIR, ignoreCase = true) -> {
+                        val hdd0 = findOrCreateDocumentChildDir(rootDoc, ArmsX3SaveLayout.DEV_HDD0_DIR, createIfMissing = true)
+                            ?: return null
+                        val home = findOrCreateDocumentChildDir(hdd0, ArmsX3SaveLayout.HOME_DIR, createIfMissing = true)
+                            ?: return null
+                        resolveOrCreateUserSaveDataDoc(home)
+                    }
+                    else -> {
+                        val filesBase = resolveArmsX3FilesBaseDoc(rootDoc)
+                        val existingDirectHdd0 = findOrCreateDocumentChildDir(
+                            filesBase,
+                            ArmsX3SaveLayout.DEV_HDD0_DIR,
+                            createIfMissing = false
+                        )
+                        val existingConfigHdd0 = findOrCreateDocumentChildDir(
+                            filesBase,
+                            ArmsX3SaveLayout.CONFIG_DIR,
+                            createIfMissing = false
+                        )?.let { findOrCreateDocumentChildDir(it, ArmsX3SaveLayout.DEV_HDD0_DIR, createIfMissing = false) }
+                        val hdd0 = existingConfigHdd0
+                            ?: existingDirectHdd0
+                            ?: findOrCreateDocumentChildDir(filesBase, ArmsX3SaveLayout.CONFIG_DIR, createIfMissing = true)
+                                ?.let { findOrCreateDocumentChildDir(it, ArmsX3SaveLayout.DEV_HDD0_DIR, createIfMissing = true) }
+                            ?: return null
+                        val home = findOrCreateDocumentChildDir(hdd0, ArmsX3SaveLayout.HOME_DIR, createIfMissing = true)
+                            ?: return null
+                        resolveOrCreateUserSaveDataDoc(home)
+                    }
                 }
             }
-            ArmsX3SaveLayout.SaveCategory.SAVE_STATE -> when {
-                rootName.equals(ArmsX3SaveLayout.SAVESTATES_DIR, ignoreCase = true) ||
-                    rootName.equals(ArmsX3SaveLayout.LEGACY_SSTATES_DIR, ignoreCase = true) -> rootDoc
-                rootName.equals(ArmsX3SaveLayout.SAVEDATA_DIR, ignoreCase = true) ||
-                    rootName.equals(ArmsX3SaveLayout.DEV_HDD0_DIR, ignoreCase = true) ||
-                    rootName.equals(ArmsX3SaveLayout.HOME_DIR, ignoreCase = true) ||
-                    ArmsX3SaveLayout.isUserIdDirName(rootName) -> null
-                rootName.equals(ArmsX3SaveLayout.CONFIG_DIR, ignoreCase = true) ->
-                    findOrCreateDocumentChildDir(rootDoc, ArmsX3SaveLayout.SAVESTATES_DIR, createIfMissing = true)
-                else -> {
-                    val filesBase = resolveArmsX3FilesBaseDoc(rootDoc)
-                    val config = findOrCreateDocumentChildDir(filesBase, ArmsX3SaveLayout.CONFIG_DIR, createIfMissing = true)
-                        ?: return null
-                    findOrCreateDocumentChildDir(config, ArmsX3SaveLayout.SAVESTATES_DIR, createIfMissing = true)
+            ArmsX3SaveLayout.SaveCategory.SAVE_STATE -> {
+                val existingRoots = resolveArmsX3SaveStateRootDocs(rootDoc)
+                existingRoots
+                    .mapNotNull { root ->
+                        val matches = findArmsX3SaveStateDocs(root, normalizedTitleId).filter(::containsPs3SaveStateDoc)
+                        if (matches.isEmpty()) null else root to computeDocumentDirectoriesGroupStats(matches).lastModifiedMs
+                    }
+                    .maxByOrNull { it.second }
+                    ?.first
+                    ?.let { return it }
+
+                if (existingRoots.isNotEmpty()) {
+                    return existingRoots.first()
+                }
+
+                when {
+                    rootName.equals(ArmsX3SaveLayout.SAVESTATES_DIR, ignoreCase = true) ||
+                        rootName.equals(ArmsX3SaveLayout.LEGACY_SSTATES_DIR, ignoreCase = true) -> rootDoc
+                    rootName.equals(ArmsX3SaveLayout.SAVEDATA_DIR, ignoreCase = true) ||
+                        rootName.equals(ArmsX3SaveLayout.DEV_HDD0_DIR, ignoreCase = true) ||
+                        rootName.equals(ArmsX3SaveLayout.HOME_DIR, ignoreCase = true) ||
+                        ArmsX3SaveLayout.isUserIdDirName(rootName) -> null
+                    rootName.equals(ArmsX3SaveLayout.CONFIG_DIR, ignoreCase = true) ->
+                        findOrCreateDocumentChildDir(rootDoc, ArmsX3SaveLayout.SAVESTATES_DIR, createIfMissing = true)
+                    else -> {
+                        val filesBase = resolveArmsX3FilesBaseDoc(rootDoc)
+                        val config = findOrCreateDocumentChildDir(filesBase, ArmsX3SaveLayout.CONFIG_DIR, createIfMissing = true)
+                            ?: return null
+                        findOrCreateDocumentChildDir(config, ArmsX3SaveLayout.SAVESTATES_DIR, createIfMissing = true)
+                    }
                 }
             }
         }
     }
 
+    private fun selectPreferredSaveDataDoc(docs: List<Pair<String, DocumentFile>>): DocumentFile =
+        docs.maxWith(
+            compareBy<Pair<String, DocumentFile>> { (_, dir) ->
+                dir.listFiles().count { it.isDirectory && !ArmsX3SaveLayout.isIgnoredEntryName(it.name.orEmpty()) }
+            }.thenBy { (userId, _) ->
+                if (userId == ArmsX3SaveLayout.DEFAULT_USER_ID) 1 else 0
+            }.thenByDescending { (userId, _) ->
+                userId
+            }
+        ).second
+
     private fun resolveOrCreateUserSaveDataDoc(homeDoc: DocumentFile): DocumentFile? {
-        val existingUser = homeDoc.listFiles()
+        val userDocs = homeDoc.listFiles()
             .filter { it.isDirectory && ArmsX3SaveLayout.isUserIdDirName(it.name.orEmpty()) }
-            .minByOrNull { it.name.orEmpty() }
+        val existingUser = userDocs.maxWithOrNull(
+            compareBy<DocumentFile> { user ->
+                val sd = findOrCreateDocumentChildDir(user, ArmsX3SaveLayout.SAVEDATA_DIR, createIfMissing = false)
+                sd?.listFiles()?.count { it.isDirectory && !ArmsX3SaveLayout.isIgnoredEntryName(it.name.orEmpty()) } ?: 0
+            }.thenBy { user ->
+                if (user.name == ArmsX3SaveLayout.DEFAULT_USER_ID) 1 else 0
+            }.thenByDescending { it.name.orEmpty() }
+        )
         val userDoc = existingUser
             ?: findOrCreateDocumentChildDir(homeDoc, ArmsX3SaveLayout.DEFAULT_USER_ID, createIfMissing = true)
             ?: return null
@@ -1393,17 +1583,26 @@ class EdenStorageManager @Inject constructor(
         }.sortedBy { it.name.orEmpty() }
 
         if (docsToZip.isEmpty()) return false
+        return exportArmsX3DocsToZip(docsToZip, category, targetZipFile)
+    }
+
+    private fun exportArmsX3DocsToZip(
+        docsToZip: List<DocumentFile>,
+        category: ArmsX3SaveLayout.SaveCategory,
+        targetZipFile: File
+    ): Boolean {
+        if (docsToZip.isEmpty()) return false
 
         targetZipFile.parentFile?.mkdirs()
         if (targetZipFile.exists()) targetZipFile.delete()
 
         val buffer = ByteArray(IO_BUFFER_SIZE)
         val zippedCount = ZipOutputStream(BufferedOutputStream(FileOutputStream(targetZipFile))).use { zos ->
-            if (category == ArmsX3SaveLayout.SaveCategory.SAVE_STATE) {
+            if (category == ArmsX3SaveLayout.SaveCategory.SAVE_STATE && areAllPs3StateDocsPreCompressed(docsToZip)) {
                 zos.setLevel(Deflater.NO_COMPRESSION)
             }
             var count = 0
-            for (doc in docsToZip) {
+            for (doc in docsToZip.sortedBy { it.name.orEmpty() }) {
                 val entryName = doc.name ?: continue
                 val dirEntry = ZipEntry("$entryName/").apply {
                     val mod = doc.lastModified()
@@ -1423,8 +1622,25 @@ class EdenStorageManager @Inject constructor(
         return true
     }
 
+    private fun areAllPs3StateDocsPreCompressed(dirs: List<DocumentFile>): Boolean {
+        var foundAnyState = false
+        fun check(dir: DocumentFile): Boolean {
+            for (child in dir.listFiles()) {
+                val name = child.name.orEmpty()
+                if (child.isDirectory) {
+                    if (!check(child)) return false
+                } else if (ArmsX3SaveLayout.isSaveStateFileName(name)) {
+                    foundAnyState = true
+                    if (!ArmsX3SaveLayout.isCompressedSaveStateFileName(name)) return false
+                }
+            }
+            return true
+        }
+        return dirs.all(::check) && foundAnyState
+    }
+
     private fun importArmsX3SaveFromZip(
-        treeUri: Uri,
+        @Suppress("UNUSED_PARAMETER") treeUri: Uri,
         rootDoc: DocumentFile,
         normalizedTitleId: String,
         sourceZipFile: File
@@ -1434,7 +1650,7 @@ class EdenStorageManager @Inject constructor(
             return false
         }
 
-        val targetSubdir = resolveArmsX3ImportDoc(rootDoc, category) ?: return false
+        val targetSubdir = resolveArmsX3ImportDoc(rootDoc, category, normalizedTitleId) ?: return false
 
         val existingToDelete = when (category) {
             ArmsX3SaveLayout.SaveCategory.SAVE_DATA -> findArmsX3SaveDataDocs(targetSubdir, normalizedTitleId)
@@ -1454,13 +1670,26 @@ class EdenStorageManager @Inject constructor(
                 )
             }
         }
-        val backupFile = if (existingToDelete.isNotEmpty()) {
-            createLocalBackupIfPresent(treeUri, normalizedTitleId, LocalSaveSource.ARMSX3)
+        val hasExportableExisting = existingToDelete.isNotEmpty() &&
+            computeDocumentDirectoriesGroupStats(existingToDelete).fileCount > 0
+        val backupFile = if (hasExportableExisting) {
+            createLocalBackupFromDocs(
+                titleId = normalizedTitleId,
+                console = ConsolePlatform.PS3
+            ) { backupZip ->
+                exportArmsX3DocsToZip(existingToDelete, category, backupZip)
+            } ?: throw IllegalStateException(
+                "No se pudo crear la copia de seguridad local previa para $normalizedTitleId; se cancela la importación."
+            )
         } else {
             null
         }
 
-        existingToDelete.forEach(::deleteRecursively)
+        if (existingToDelete.any { !deleteRecursively(it) }) {
+            throw IllegalStateException(
+                "No se pudieron eliminar por completo los archivos anteriores de $normalizedTitleId."
+            )
+        }
 
         try {
             extractArmsX3ZipIntoDocumentSubdir(targetSubdir, normalizedTitleId, sourceZipFile)
@@ -1474,7 +1703,7 @@ class EdenStorageManager @Inject constructor(
                         ArmsX3SaveLayout.SaveCategory.SAVE_STATE ->
                             findArmsX3SaveStateDocs(targetSubdir, normalizedTitleId)
                     }
-                    partialToClean.forEach(::deleteRecursively)
+                    partialToClean.forEach { deleteRecursively(it) }
                     extractArmsX3ZipIntoDocumentSubdir(targetSubdir, normalizedTitleId, backupFile)
                 }
             }
@@ -1546,23 +1775,7 @@ class EdenStorageManager @Inject constructor(
                                 "application/octet-stream"
                             }
 
-                            val existingConflict = parentDir.findFile(fileName)
-                            if (existingConflict != null && existingConflict.isDirectory) {
-                                throw IllegalStateException(
-                                    "Conflicto de ruta: ya existe una carpeta llamada '$fileName' donde se esperaba un archivo."
-                                )
-                            }
-
-                            var targetDoc = parentDir.createFile(mimeType, fileName)
-                                ?: parentDir.createFile("application/octet-stream", fileName)
-                                ?: parentDir.findFile(fileName)
-                                ?: throw IllegalStateException("No se pudo crear el archivo $fileName en $dirPath")
-
-                            if (targetDoc.name != fileName) {
-                                if (targetDoc.renameTo(fileName)) {
-                                    targetDoc = parentDir.findFile(fileName) ?: targetDoc
-                                }
-                            }
+                            val targetDoc = createExactDocumentFile(parentDir, mimeType, fileName, dirPath)
 
                             context.contentResolver.openOutputStream(targetDoc.uri, "w")?.use { out ->
                                 var read: Int
@@ -1931,7 +2144,7 @@ class EdenStorageManager @Inject constructor(
             null
         }
 
-        existingToDelete.forEach(::deleteRecursively)
+        existingToDelete.forEach { deleteRecursively(it) }
 
         try {
             extractArmsX2ZipIntoDocumentSubdir(targetSubdir, normalizedTitleId, sourceZipFile)
@@ -1944,7 +2157,7 @@ class EdenStorageManager @Inject constructor(
                         ArmsX2SaveLayout.SaveCategory.MEMCARD -> findArmsX2MemcardDocs(targetSubdir, normalizedTitleId)
                         ArmsX2SaveLayout.SaveCategory.SAVE_STATE -> findArmsX2SaveStateDocs(targetSubdir, normalizedTitleId)
                     }
-                    partialToClean.forEach(::deleteRecursively)
+                    partialToClean.forEach { deleteRecursively(it) }
                     extractArmsX2ZipIntoDocumentSubdir(targetSubdir, normalizedTitleId, backupFile)
                 }
             }

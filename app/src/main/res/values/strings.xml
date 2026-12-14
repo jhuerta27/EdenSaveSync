@@ -180,7 +180,7 @@
     <string name="dialog_armsx3_folder_option_a_steps">1. Open the Shizuku app and start it using Wireless Debugging.\n2. Tap the button below and grant Shizuku permission.\n3. The app will automatically access both PS3 save data and save states inside ARMSX3.</string>
     <string name="dialog_armsx3_folder_option_a_button">Connect with Shizuku</string>
     <string name="dialog_armsx3_folder_option_b_title">Option B — Direct SAF picker (Handhelds or custom ARMSX3 folder):</string>
-    <string name="dialog_armsx3_folder_option_b_desc">Select your ARMSX3 data folder (containing config/dev_hdd0 and config/savestates) or Android/data/com.armsx3/files.</string>
+    <string name="dialog_armsx3_folder_option_b_desc">Select your ARMSX3 data folder (containing config/dev_hdd0 and config/savestates), Android/data/com.armsx3/files, or Android/data/com.armsx3.play/files.</string>
     <string name="dialog_armsx3_folder_option_b_button">Open ARMSX3 files or custom folder</string>
     <string name="dialog_folder_unlink_button">Unlink this folder</string>
 

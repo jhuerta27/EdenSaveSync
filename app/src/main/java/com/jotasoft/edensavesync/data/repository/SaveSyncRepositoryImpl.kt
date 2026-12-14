@@ -366,6 +366,11 @@ internal object SaveSyncOperations {
                     item.titleId,
                     remote.containedTitleIds
                 ) == null &&
+                SaveReconciler.resolvePs3SaveDataTitleFromContained(
+                    item.console,
+                    item.titleId,
+                    remote.containedTitleIds
+                ) == null &&
                 getCustomGameNames()[recordKey].isNullOrBlank()
             ) {
                 setCustomGameName(item.titleId, remote.gameName)

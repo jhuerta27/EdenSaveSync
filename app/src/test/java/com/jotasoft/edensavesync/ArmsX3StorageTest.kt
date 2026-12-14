@@ -1,11 +1,17 @@
 package com.jotasoft.edensavesync
 
+import com.jotasoft.edensavesync.data.catalog.GameTitleCatalog
+import com.jotasoft.edensavesync.data.repository.SaveReconciler
 import com.jotasoft.edensavesync.data.storage.ArmsX3SaveLayout
 import com.jotasoft.edensavesync.data.storage.Ps3ParamSfoInspector
 import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuFileClient
 import com.jotasoft.edensavesync.data.storage.shizuku.ShizukuFileHelper
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
+import com.jotasoft.edensavesync.domain.model.LocalSaveGame
 import com.jotasoft.edensavesync.domain.model.LocalSaveSource
+import org.junit.Before
+import java.io.InputStream
+import java.util.zip.ZipFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -27,8 +33,13 @@ class ArmsX3StorageTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    @Before
+    fun setUp() {
+        GameTitleCatalog.clearCache()
+    }
+
     @Test
-    fun armsX3ShizukuPaths_matchPackageComArmsX3() {
+    fun armsX3ShizukuPaths_matchPackageComArmsX3AndPlayVariant() {
         assertEquals("PS3", ConsolePlatform.PS3.driveFolderName)
         assertEquals("ps3", ConsolePlatform.PS3.storageKey)
         assertTrue(ShizukuFileClient.supportsShizuku(LocalSaveSource.ARMSX3))
@@ -39,6 +50,18 @@ class ArmsX3StorageTest {
         assertEquals(
             "shizuku://com.armsx3/files",
             ShizukuFileClient.shizukuUriFor(LocalSaveSource.ARMSX3)
+        )
+        assertEquals(
+            "/storage/emulated/0/Android/data/com.armsx3/files",
+            ShizukuFileClient.savesPathForHost(LocalSaveSource.ARMSX3, "com.armsx3")
+        )
+        assertEquals(
+            "/storage/emulated/0/Android/data/com.armsx3.play/files",
+            ShizukuFileClient.savesPathForHost(LocalSaveSource.ARMSX3, "com.armsx3.play")
+        )
+        assertEquals(
+            "/storage/emulated/0/Android/data/com.armsx3.play/files",
+            ShizukuFileClient.savesPathForHost(LocalSaveSource.ARMSX3, "COM.ARMSX3.PLAY")
         )
         assertEquals(
             "/storage/emulated/0/Android/data/com.armsx3.play/files",
@@ -206,7 +229,146 @@ class ArmsX3StorageTest {
         assertFalse(ShizukuFileHelper.importArmsX3SaveFromZip(filesDir, "SAVEDATA_BLUS30732", slipZip))
     }
 
-    private fun buildParamSfoBytes(entries: Map<String, String>): ByteArray {
+    @Test
+    fun saveLayout_groupsRealPs3FoldersWithConcatenatedNumericSlotSuffixes() {
+        assertEquals("SAVEDATA_BLUS30109", ArmsX3SaveLayout.saveDataTitleIdForDir("BLUS3010900"))
+        assertEquals("SAVEDATA_BLUS30109", ArmsX3SaveLayout.saveDataTitleIdForDir("BLUS3010901"))
+        assertEquals("SAVEDATA_BCUS98111", ArmsX3SaveLayout.saveDataTitleIdForDir("BCUS9811100"))
+        assertEquals("SAVEDATA_BLES01807", ArmsX3SaveLayout.saveDataTitleIdForDir("BLES018070000"))
+        assertEquals("SAVEDATA_BCUS98174", ArmsX3SaveLayout.saveDataTitleIdForDir("BCUS9817400"))
+        assertEquals("SAVEDATA_NPUB30493", ArmsX3SaveLayout.saveDataTitleIdForDir("NPUB3049301"))
+        assertEquals("SAVEDATA_MRTC00001", ArmsX3SaveLayout.saveDataTitleIdForDir("MRTC0000100"))
+    }
+
+    @Test
+    fun multiProfileAndFallbackLayouts_importBackIntoOriginalProfileAndRoot() {
+        // 1. Multi-profile: 00000000 empty, 00000001 has game A, 00000002 has game B -> importing game B updates 00000002
+        val multiRoot = tempFolder.newFolder("armsx3_multi", "files")
+        File(multiRoot, "config/dev_hdd0/home/00000000/savedata").mkdirs()
+        val profile1Save = File(multiRoot, "config/dev_hdd0/home/00000001/savedata/BLUS30732-AUTO").apply { mkdirs() }
+        File(profile1Save, "SAVE.DAT").writeText("p1-portal")
+        val profile2Save = File(multiRoot, "config/dev_hdd0/home/00000002/savedata/BCUS9817400").apply { mkdirs() }
+        File(profile2Save, "DATA.BIN").writeText("p2-tlou-old")
+
+        val scannedMulti = ShizukuFileHelper.scanArmsX3Saves(multiRoot)
+        assertEquals(2, scannedMulti.size)
+        assertEquals("00000002", scannedMulti.first { it.titleId == "SAVEDATA_BCUS98174" }.userProfileId)
+
+        val updatedTlouZip = File(tempFolder.root, "tlou_update.zip")
+        ZipOutputStream(FileOutputStream(updatedTlouZip)).use { zos ->
+            zos.putNextEntry(ZipEntry("BCUS9817400/DATA.BIN"))
+            zos.write("p2-tlou-new".toByteArray())
+            zos.closeEntry()
+        }
+        assertTrue(ShizukuFileHelper.importArmsX3SaveFromZip(multiRoot, "SAVEDATA_BCUS98174", updatedTlouZip))
+        assertEquals("p2-tlou-new", File(profile2Save, "DATA.BIN").readText())
+        assertFalse(File(multiRoot, "config/dev_hdd0/home/00000001/savedata/BCUS9817400").exists())
+
+        // 2. Fallback layouts without config/: dev_hdd0/home/00000001/savedata and sstates/
+        val fallbackRoot = tempFolder.newFolder("armsx3_fallback", "files")
+        val fbSaveDir = File(fallbackRoot, "dev_hdd0/home/00000001/savedata/BLUS3010900").apply { mkdirs() }
+        File(fbSaveDir, "SAVE.DAT").writeText("mgs4-old")
+        val fbStateDir = File(fallbackRoot, "sstates/BLUS30109").apply { mkdirs() }
+        File(fbStateDir, "slot0.SAVESTAT").writeText("state-old-uncompressed-data".repeat(20))
+
+        val fbSaveZip = File(tempFolder.root, "fb_save.zip")
+        assertTrue(ShizukuFileHelper.exportArmsX3SaveToZip(fallbackRoot, "SAVEDATA_BLUS30109", fbSaveZip))
+        File(fbSaveDir, "SAVE.DAT").writeText("mgs4-modified")
+        assertTrue(ShizukuFileHelper.importArmsX3SaveFromZip(fallbackRoot, "SAVEDATA_BLUS30109", fbSaveZip))
+        assertEquals("mgs4-old", File(fbSaveDir, "SAVE.DAT").readText())
+        assertFalse(File(fallbackRoot, "config/dev_hdd0").exists())
+
+        // Uncompressed .SAVESTAT should be compressed (DEFLATED) in ZIP; .SAVESTAT.zst should use STORED
+        val uncompressedStateZip = File(tempFolder.root, "fb_state_uncompressed.zip")
+        assertTrue(ShizukuFileHelper.exportArmsX3SaveToZip(fallbackRoot, "SSTATE_BLUS30109", uncompressedStateZip))
+        ZipFile(uncompressedStateZip).use { zf ->
+            val entry = zf.getEntry("BLUS30109/slot0.SAVESTAT")
+            assertNotNull(entry)
+            assertEquals(ZipEntry.DEFLATED, entry.method)
+            assertTrue(entry.compressedSize < entry.size)
+        }
+        assertTrue(ShizukuFileHelper.importArmsX3SaveFromZip(fallbackRoot, "SSTATE_BLUS30109", uncompressedStateZip))
+        assertFalse(File(fallbackRoot, "config/savestates").exists())
+    }
+
+    @Test
+    fun paramSfoInspector_supportsUtf8SpecialAndDefendsAgainstMalformedOffsetsAndOversizedStreams() {
+        // 0x0004 (UTF-8 special, non-null-terminated)
+        val sfoSpecial = buildParamSfoBytes(
+            entries = mapOf("TITLE" to "Demon's Souls", "TITLE_ID" to "BLUS30443"),
+            format = 0x0004,
+            nullTerminateValues = false
+        )
+        val parsedSpecial = Ps3ParamSfoInspector.parseBytes(sfoSpecial)
+        assertEquals("Demon's Souls", parsedSpecial["TITLE"])
+        assertEquals("BLUS30443", parsedSpecial["TITLE_ID"])
+
+        // Malformed entry with unsigned 32-bit overflow values (dataOffset = 0xFFFFFFFF, len = 0x7FFFFFF0)
+        val malformed = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(0x46535000) // "\0PSF"
+            putInt(0x00000101)
+            putInt(36) // keyTableStart
+            putInt(48) // dataTableStart
+            putInt(1)  // entryCount
+            // Entry 0
+            putShort(0) // keyOffset
+            putShort(0x0204)
+            putInt(0x7FFFFFF0) // dataLen
+            putInt(0x7FFFFFF0) // dataMaxLen
+            putInt(-1) // 0xFFFFFFFF unsigned dataOffset
+            put("TITLE\u0000".toByteArray(Charsets.US_ASCII))
+        }.array()
+        assertTrue(Ps3ParamSfoInspector.parseBytes(malformed).isEmpty())
+
+        // Oversized stream (> 1 MiB) stops reading early and returns empty map without OOM
+        val endlessStream = object : InputStream() {
+            var bytesRead = 0L
+            override fun read(): Int {
+                bytesRead++
+                return 0
+            }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                bytesRead += len
+                return len
+            }
+        }
+        assertTrue(Ps3ParamSfoInspector.readStream(endlessStream).isEmpty())
+        assertTrue(endlessStream.bytesRead <= 2L * 1024L * 1024L)
+    }
+
+    @Test
+    fun reconciler_resolvesPs3TitleFromContainedParamSfoTitleIdWhenFolderHasNoSerial() {
+        GameTitleCatalog.init(
+            context = null,
+            cachedJson = """{"BLUS30732": "Portal 2"}""",
+            console = ConsolePlatform.PS3
+        )
+        val local = LocalSaveGame(
+            titleId = "SAVEDATA_CUSTOM_SLOT",
+            userProfileId = "00000001",
+            lastModifiedMs = 1_700_000_000_000L,
+            totalSizeBytes = 1024L,
+            fileCount = 2,
+            contentHash = "hash_custom",
+            source = LocalSaveSource.ARMSX3,
+            containedTitleIds = listOf("BLUS30732")
+        )
+        val merged = SaveReconciler.mergeLocalAndRemoteByConsole(
+            locals = listOf(local),
+            remotes = emptyList(),
+            syncedRecords = emptyMap(),
+            customNames = emptyMap(),
+            getLocalBackupCount = { _, _ -> 0 }
+        )
+        assertEquals(1, merged.size)
+        assertEquals("Portal 2", merged.first().displayName)
+    }
+
+    private fun buildParamSfoBytes(
+        entries: Map<String, String>,
+        format: Int = 0x0204,
+        nullTerminateValues: Boolean = true
+    ): ByteArray {
         val sorted = entries.entries.sortedBy { it.key }
         val keyTable = ByteArrayOutputStream()
         val dataTable = ByteArrayOutputStream()
@@ -222,8 +384,12 @@ class ArmsX3StorageTest {
             dataOffsets[idx] = dataTable.size()
             val valueBytes = v.toByteArray(Charsets.UTF_8)
             dataTable.write(valueBytes)
-            dataTable.write(0)
-            dataLens[idx] = valueBytes.size + 1
+            if (nullTerminateValues) {
+                dataTable.write(0)
+                dataLens[idx] = valueBytes.size + 1
+            } else {
+                dataLens[idx] = valueBytes.size
+            }
         }
         while (keyTable.size() % 4 != 0) keyTable.write(0)
 
@@ -240,7 +406,7 @@ class ArmsX3StorageTest {
         buf.putInt(sorted.size)
         for (i in sorted.indices) {
             buf.putShort(keyOffsets[i].toShort())
-            buf.putShort(0x0204.toShort())
+            buf.putShort(format.toShort())
             buf.putInt(dataLens[i])
             buf.putInt(dataLens[i])
             buf.putInt(dataOffsets[i])

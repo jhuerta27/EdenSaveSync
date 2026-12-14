@@ -36,7 +36,11 @@ internal object ArmsX3SaveLayout {
 
     private val SAVESTATE_SUFFIXES = listOf(".SAVESTAT.zst", ".SAVESTAT.gz", ".SAVESTAT")
     private val IGNORED_SUFFIXES = listOf(".bak", ".backup", ".tmp", ".lock")
-    private val PS3_SERIAL_PREFIX_REGEX = Regex("^([A-Za-z]{4})[-_]?(\\d{5})(?!\\d)")
+    // Prefijos oficiales de PS3 (discos y PSN): permiten dígitos de ranura pegados sin separador
+    // (p. ej. `BLUS3010900`, `BCUS9811100`, `BLES018070000`, `BCUS9817400`).
+    private val OFFICIAL_PS3_SERIAL_PREFIX_REGEX =
+        Regex("^((?:B[CL]|NP)[A-Z]{2}|MRTC|SCJC|XCUS)[-_]?(\\d{5})", RegexOption.IGNORE_CASE)
+    private val GENERIC_PS3_SERIAL_PREFIX_REGEX = Regex("^([A-Za-z]{4})[-_]?(\\d{5})(?!\\d)")
     private val USER_ID_8_DIGITS_REGEX = Regex("^\\d{8}$")
     private val STRIP_SAVEDATA_HOME_PREFIX_REGEX = Regex(
         "^(?:config/)?(?:dev_hdd0/)?(?:home/\\d{8}/)?savedata/",
@@ -81,7 +85,10 @@ internal object ArmsX3SaveLayout {
     fun extractCatalogSerial(titleId: String): String = extractInnerKey(titleId)
 
     fun extractPs3Serial(raw: String): String? {
-        val match = PS3_SERIAL_PREFIX_REGEX.find(raw.trim()) ?: return null
+        val trimmed = raw.trim()
+        val match = OFFICIAL_PS3_SERIAL_PREFIX_REGEX.find(trimmed)
+            ?: GENERIC_PS3_SERIAL_PREFIX_REGEX.find(trimmed)
+            ?: return null
         return "${match.groupValues[1].uppercase()}${match.groupValues[2]}"
     }
 
@@ -89,6 +96,11 @@ internal object ArmsX3SaveLayout {
         if (name.isBlank() || name.startsWith(".")) return true
         val lower = name.lowercase()
         return IGNORED_SUFFIXES.any { lower.endsWith(it) }
+    }
+
+    fun isCompressedSaveStateFileName(fileName: String): Boolean {
+        val lower = fileName.trim().lowercase()
+        return lower.endsWith(".savestat.zst") || lower.endsWith(".savestat.gz")
     }
 
     fun isSaveStateFileName(fileName: String): Boolean {

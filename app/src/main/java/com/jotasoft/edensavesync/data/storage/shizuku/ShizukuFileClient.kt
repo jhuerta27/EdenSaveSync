@@ -83,13 +83,16 @@ class ShizukuFileClient @Inject constructor(
             LocalSaveSource.EDEN -> error("Eden no utiliza Shizuku")
         }
 
-        fun savesPathFor(source: LocalSaveSource, uri: Uri? = null): String = when (source) {
+        fun savesPathFor(source: LocalSaveSource, uri: Uri? = null): String =
+            savesPathForHost(source, uri?.host)
+
+        fun savesPathForHost(source: LocalSaveSource, host: String?): String = when (source) {
             LocalSaveSource.PEANUTS_NATIVE -> PEANUTS_SAVES_PATH
             LocalSaveSource.BANANA_NATIVE -> BANANA_SAVES_PATH
             LocalSaveSource.ASTERWAKE -> ASTERWAKE_SAVES_PATH
             LocalSaveSource.ARMSX1 -> ARMSX1_FILES_PATH
             LocalSaveSource.ARMSX2 -> ARMSX2_FILES_PATH
-            LocalSaveSource.ARMSX3 -> if (uri?.host.equals("com.armsx3.play", ignoreCase = true)) {
+            LocalSaveSource.ARMSX3 -> if (host.equals("com.armsx3.play", ignoreCase = true)) {
                 ARMSX3_PLAY_FILES_PATH
             } else {
                 ARMSX3_FILES_PATH

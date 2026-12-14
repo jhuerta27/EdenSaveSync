@@ -20,7 +20,8 @@ internal data class Ps1MemcardInspection(
  * `.ps1` de 128 KiB y `.gme` DexDrive) y de cabeceras de estados `.psxlabstate` de ARMSX1.
  *
  * Permite:
- * 1. Detectar si una tarjeta de memoria PS1 está completamente vacía (15 bloques de directorio libres `0xA0`).
+ * 1. Detectar si una tarjeta de memoria PS1 está completamente vacía (15 bloques de directorio libres
+ *    o borrados con checksum XOR válido, sin ocultar nunca imágenes corruptas o no estándar).
  * 2. Extraer los seriales de los juegos guardados en los bloques activos (`0x51`, p. ej. `BASLUS-00594...` -> `SLUS-00594`).
  * 3. Leer el serial de juego incrustado en la cabecera de los estados `.psxlabstate` de PSX Lab sin tocar el payload.
  */
@@ -30,18 +31,22 @@ internal object Ps1MemcardInspector {
     private const val FRAME_SIZE = 128
     private const val HEADER_AND_DIR_BYTES = 16 * FRAME_SIZE // 2,048 bytes (frames 0..15)
     private const val DEXDRIVE_HEADER_SIZE = 3904
+    const val MAX_PREFIX_READ_BYTES = DEXDRIVE_HEADER_SIZE + HEADER_AND_DIR_BYTES // 5,952 bytes
     private val DEXDRIVE_MAGIC = "123-456-STD".toByteArray(Charsets.US_ASCII)
 
     private const val BLOCK_IN_USE_FIRST = 0x51
+    private const val BLOCK_IN_USE_MIDDLE = 0x52
+    private const val BLOCK_IN_USE_END = 0x53
+    private val VALID_EMPTY_BLOCK_STATES = setOf(0xA0, 0xA1, 0xA2, 0xA3, -1) // 0xFFFFFFFF == -1
 
     private const val PSXLAB_STATE_MAGIC = 0x50534C41 // "PSLA"
     private const val PSXLAB_MIN_VERSION = 2
-    private const val PSXLAB_MAX_VERSION = 4
+    private const val PSXLAB_MAX_VERSION = 16
 
     // Formatos habituales en PS1MC: BASLUS-00594..., BESCES-00867..., BISLPS-01230..., SLUS-00594...
     private val MEMCARD_SERIAL_REGEX = Regex("(?:^|B[AEIKC])([A-Z]{4})[-_]?(\\d{3})\\.?(\\d{2})", RegexOption.IGNORE_CASE)
     private val PSXLAB_IDENTITY_SERIAL_REGEX = Regex("^psx:([A-Z]{4}-\\d{5}):[0-9a-f]{64}$", RegexOption.IGNORE_CASE)
-    private val GENERIC_SERIAL_REGEX = Regex("([A-Z]{4})[-_](\\d{3})\\.?(\\d{2})", RegexOption.IGNORE_CASE)
+    private val GENERIC_SERIAL_REGEX = Regex("(?<![A-Za-z0-9])([A-Z]{4})[-_](\\d{3})\\.?(\\d{2})(?!\\d)", RegexOption.IGNORE_CASE)
 
     private interface RandomAccessReader {
         val totalSize: Long
@@ -72,6 +77,37 @@ internal object Ps1MemcardInspector {
                 }
                 inspectReader(reader)
             }
+        }.getOrDefault(Ps1MemcardInspection(isValidPs1Image = false, isEmpty = false, gameSerials = emptyList()))
+    }
+
+    /**
+     * Inspecciona una imagen de tarjeta PS1 leyendo secuencialmente como máximo [MAX_PREFIX_READ_BYTES]
+     * (5.952 bytes) desde un [InputStream], evitando fallos `ESPIPE` en proveedores SAF no seekables.
+     */
+    fun inspectInputStream(input: InputStream, fileSize: Long): Ps1MemcardInspection {
+        if (fileSize < RAW_MEMCARD_SIZE) {
+            return Ps1MemcardInspection(isValidPs1Image = false, isEmpty = false, gameSerials = emptyList())
+        }
+        return runCatching {
+            val prefix = ByteArray(MAX_PREFIX_READ_BYTES)
+            var filled = 0
+            while (filled < prefix.size) {
+                val n = input.read(prefix, filled, prefix.size - filled)
+                if (n <= 0) break
+                filled += n
+            }
+            if (filled < HEADER_AND_DIR_BYTES) {
+                return@runCatching Ps1MemcardInspection(isValidPs1Image = false, isEmpty = false, gameSerials = emptyList())
+            }
+            val reader = object : RandomAccessReader {
+                override val totalSize: Long = fileSize
+                override fun readAt(offset: Long, dest: ByteArray, destOffset: Int, length: Int): Boolean {
+                    if (offset < 0L || offset + length > filled.toLong()) return false
+                    System.arraycopy(prefix, offset.toInt(), dest, destOffset, length)
+                    return true
+                }
+            }
+            inspectReader(reader)
         }.getOrDefault(Ps1MemcardInspection(isValidPs1Image = false, isEmpty = false, gameSerials = emptyList()))
     }
 
@@ -156,6 +192,7 @@ internal object Ps1MemcardInspector {
             PSXLAB_IDENTITY_SERIAL_REGEX.matchEntire(identity.trim())?.let { match ->
                 return@runCatching match.groupValues[1].uppercase()
             }
+            extractGenericSerial(identity)?.let { return@runCatching it }
         }
         extractGenericSerial(disc) ?: extractGenericSerial(game)
     }.getOrNull()
@@ -191,25 +228,57 @@ internal object Ps1MemcardInspector {
             return Ps1MemcardInspection(isValidPs1Image = false, isEmpty = false, gameSerials = emptyList())
         }
 
-        var activeSaveCount = 0
+        var hasActiveBlocks = false
+        var allEmptySlotsValid = hasValidFrameChecksum(headerAndDir, 0)
         val foundSerials = linkedSetOf<String>()
         for (slot in 1..15) {
             val frameOffset = slot * FRAME_SIZE
             val blockState = readU32LE(headerAndDir, frameOffset)
-            if (blockState == BLOCK_IN_USE_FIRST) {
-                activeSaveCount++
-                val fileName = readNullTerminatedAscii(headerAndDir, frameOffset + 0x0A, 20)
-                if (fileName.isNotBlank()) {
-                    extractSerialFromEntryName(fileName)?.let { foundSerials.add(it) }
+            when (blockState) {
+                BLOCK_IN_USE_FIRST -> {
+                    hasActiveBlocks = true
+                    val fileName = readNullTerminatedAscii(headerAndDir, frameOffset + 0x0A, 20)
+                    if (fileName.isNotBlank()) {
+                        extractSerialFromEntryName(fileName)?.let { foundSerials.add(it) }
+                    }
+                }
+                BLOCK_IN_USE_MIDDLE,
+                BLOCK_IN_USE_END -> {
+                    hasActiveBlocks = true
+                }
+                else -> {
+                    if (blockState !in VALID_EMPTY_BLOCK_STATES ||
+                        !hasValidFrameChecksum(headerAndDir, frameOffset)
+                    ) {
+                        allEmptySlotsValid = false
+                    }
                 }
             }
         }
 
+        if (!hasActiveBlocks && !allEmptySlotsValid) {
+            // Imagen con cabecera "MC" pero frames de directorio corruptos o a cero:
+            // no marcarla como vacía para no ocultarla accidentalmente al usuario.
+            return Ps1MemcardInspection(
+                isValidPs1Image = false,
+                isEmpty = false,
+                gameSerials = emptyList()
+            )
+        }
+
         return Ps1MemcardInspection(
             isValidPs1Image = true,
-            isEmpty = activeSaveCount == 0,
+            isEmpty = !hasActiveBlocks,
             gameSerials = foundSerials.toList()
         )
+    }
+
+    private fun hasValidFrameChecksum(bytes: ByteArray, frameOffset: Int): Boolean {
+        var xor = 0
+        for (i in frameOffset until frameOffset + FRAME_SIZE - 1) {
+            xor = xor xor (bytes[i].toInt() and 0xFF)
+        }
+        return (xor and 0xFF) == (bytes[frameOffset + FRAME_SIZE - 1].toInt() and 0xFF)
     }
 
     private fun startsWithMagic(bytes: ByteArray, magic: ByteArray): Boolean {

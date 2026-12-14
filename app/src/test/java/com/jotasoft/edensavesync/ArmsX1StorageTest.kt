@@ -404,6 +404,144 @@ class ArmsX1StorageTest {
         assertFalse(ShizukuFileHelper.importArmsX1SaveFromZip(filesDir, "MEMCARD_PSXLAB_CARD1", slipZip))
     }
 
+    @Test
+    fun saveLayout_handlesClassicDotSerialsWithoutSlotAndMultiDigitSlots() {
+        // Classic dot-format serials without trailing slot suffix must NOT get truncated
+        assertEquals(
+            "SSTATE_SLUS-00707",
+            ArmsX1SaveLayout.saveStateTitleIdForFile("SLUS_007.07.p1s", ArmsX1SaveLayout.StorageBackend.CLASSIC)
+        )
+        assertEquals(
+            "SSTATE_SLUS-00594",
+            ArmsX1SaveLayout.saveStateTitleIdForFile("SLUS_005.94.sav", ArmsX1SaveLayout.StorageBackend.CLASSIC)
+        )
+
+        // Multi-digit slots (e.g. slot 10, 99) for both SwanStation and PSX Lab
+        assertEquals(
+            "SSTATE_SLUS-00594",
+            ArmsX1SaveLayout.saveStateTitleIdForFile("SLUS-00594-10.swanstate", ArmsX1SaveLayout.StorageBackend.CLASSIC)
+        )
+        assertEquals(
+            "SSTATE_SLUS-00594",
+            ArmsX1SaveLayout.saveStateTitleIdForFile("SLUS-00594-deadbeef-12.swanstate.png", ArmsX1SaveLayout.StorageBackend.CLASSIC)
+        )
+        val hash64 = "a1b2c3d4e5f6071899887766554433221100ffeeddccbbaa9988776655443322"
+        assertEquals(
+            "SSTATE_PSXLAB_A1B2C3D4E5F60718",
+            ArmsX1SaveLayout.saveStateTitleIdForFile("$hash64-10.psxlabstate", ArmsX1SaveLayout.StorageBackend.PSXLAB)
+        )
+        assertTrue(ArmsX1SaveLayout.isPrimarySaveStateFile("$hash64-10.psxlabstate", ArmsX1SaveLayout.StorageBackend.PSXLAB))
+    }
+
+    @Test
+    fun ps1MemcardInspector_hardenedValidationSequentialStreamAndStateHeaders() {
+        // "MC" magic with zeroed/corrupt directory frames must NOT be marked valid or empty
+        val corruptCard = ByteArray(Ps1MemcardInspector.RAW_MEMCARD_SIZE)
+        corruptCard[0] = 'M'.code.toByte()
+        corruptCard[1] = 'C'.code.toByte()
+        corruptCard[127] = ('M'.code xor 'C'.code).toByte()
+        // Directory frames 1..15 are all 0x00 (invalid state 0x00)
+        val corruptInspection = Ps1MemcardInspector.inspectBytes(corruptCard)
+        assertFalse(corruptInspection.isValidPs1Image)
+        assertFalse(corruptInspection.isEmpty)
+
+        // Valid "MC" header with bad XOR checksum in frame 1 must NOT be treated as empty
+        val badChecksumEmpty = buildFormattedPs1MemcardBytes(emptyList())
+        badChecksumEmpty[128 + 127] = (badChecksumEmpty[128 + 127].toInt() xor 0xFF).toByte()
+        val badChecksumInspection = Ps1MemcardInspector.inspectBytes(badChecksumEmpty)
+        assertFalse(badChecksumInspection.isValidPs1Image)
+        assertFalse(badChecksumInspection.isEmpty)
+
+        // Card with only continuation/final block (0x52 / 0x53) is NOT empty
+        val continuationOnlyCard = buildFormattedPs1MemcardBytes(emptyList())
+        val slot1Start = 128
+        continuationOnlyCard[slot1Start] = 0x52.toByte()
+        var xor = 0
+        for (i in slot1Start until slot1Start + 127) xor = xor xor (continuationOnlyCard[i].toInt() and 0xFF)
+        continuationOnlyCard[slot1Start + 127] = xor.toByte()
+        val continuationInspection = Ps1MemcardInspector.inspectBytes(continuationOnlyCard)
+        assertTrue(continuationInspection.isValidPs1Image)
+        assertFalse(continuationInspection.isEmpty)
+
+        // Sequential inspectInputStream (raw and DexDrive .gme)
+        val populatedCard = buildFormattedPs1MemcardBytes(listOf("BASLUS-00594MGS"))
+        val rawStreamInspection = Ps1MemcardInspector.inspectInputStream(
+            populatedCard.inputStream(),
+            populatedCard.size.toLong()
+        )
+        assertTrue(rawStreamInspection.isValidPs1Image)
+        assertFalse(rawStreamInspection.isEmpty)
+        assertEquals(listOf("SLUS-00594"), rawStreamInspection.gameSerials)
+
+        val gmeBytes = ByteArray(3904 + Ps1MemcardInspector.RAW_MEMCARD_SIZE)
+        "123-456-STD".toByteArray(Charsets.US_ASCII).copyInto(gmeBytes, 0)
+        populatedCard.copyInto(gmeBytes, 3904)
+        val gmeStreamInspection = Ps1MemcardInspector.inspectInputStream(
+            gmeBytes.inputStream(),
+            gmeBytes.size.toLong()
+        )
+        assertTrue(gmeStreamInspection.isValidPs1Image)
+        assertFalse(gmeStreamInspection.isEmpty)
+        assertEquals(listOf("SLUS-00594"), gmeStreamInspection.gameSerials)
+
+        // .psxlabstate v2 & v4 headers and false-positive rejection on date-like ROM filename
+        val v2File = File(tempFolder.root, "v2.psxlabstate")
+        v2File.writeBytes(buildPsxLabStateBytes(version = 2, game = "/roms/SLUS-00707.chd", disc = "", identity = ""))
+        assertEquals("SLUS-00707", Ps1MemcardInspector.inspectPsxLabStateFile(v2File))
+
+        val v4File = File(tempFolder.root, "v4.psxlabstate")
+        v4File.writeBytes(
+            buildPsxLabStateBytes(version = 4, game = "/roms/game.chd", disc = "SCES-01438", identity = "psx:SCES-01438:${"1".repeat(64)}")
+        )
+        assertEquals("SCES-01438", Ps1MemcardInspector.inspectPsxLabStateFile(v4File))
+
+        val falsePositiveFile = File(tempFolder.root, "date_rom.psxlabstate")
+        falsePositiveFile.writeBytes(
+            buildPsxLabStateBytes(version = 3, game = "/roms/ps1/game_20240101.chd", disc = "", identity = "psx:EXE:${"0".repeat(64)}")
+        )
+        assertNull(Ps1MemcardInspector.inspectPsxLabStateFile(falsePositiveFile))
+    }
+
+    @Test
+    fun importMemcard_preservesNormalizedNameSiblingAndStateScanFallsThroughToSecondSlot() {
+        val filesDir = tempFolder.newFolder("armsx1_collision", "files")
+        val cardsDir = File(filesDir, "psxlab/cards").apply { mkdirs() }
+        val statesDir = File(filesDir, "psxlab/states").apply { mkdirs() }
+
+        // Two memcards normalizing to the same Drive ID: "my card.mcd" vs "my_card.mcd"
+        val spaceCard = File(cardsDir, "my card.mcd").apply { writeText("space-card-content") }
+        val underscoreCard = File(cardsDir, "my_card.mcd").apply { writeText("old-underscore-content") }
+
+        val titleId = ArmsX1SaveLayout.memcardTitleIdForEntry("my_card.mcd", false, ArmsX1SaveLayout.StorageBackend.PSXLAB)!!
+        assertEquals(
+            titleId,
+            ArmsX1SaveLayout.memcardTitleIdForEntry("my card.mcd", false, ArmsX1SaveLayout.StorageBackend.PSXLAB)
+        )
+
+        val incomingZip = File(tempFolder.root, "my_card.zip")
+        ZipOutputStream(FileOutputStream(incomingZip)).use { zos ->
+            zos.putNextEntry(ZipEntry("my_card.mcd"))
+            zos.write("new-underscore-content".toByteArray())
+            zos.closeEntry()
+        }
+        assertTrue(ShizukuFileHelper.importArmsX1SaveFromZip(filesDir, titleId, incomingZip))
+        assertEquals("new-underscore-content", underscoreCard.readText())
+        assertTrue(spaceCard.isFile)
+        assertEquals("space-card-content", spaceCard.readText())
+
+        // First .psxlabstate has no serial (psx:EXE:...), second has SLUS-00594 -> scan falls through
+        val hash64 = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+        File(statesDir, "$hash64-0.psxlabstate").writeBytes(
+            buildPsxLabStateBytes(version = 3, game = "/roms/homebrew.exe", disc = "", identity = "psx:EXE:${"0".repeat(64)}")
+        )
+        File(statesDir, "$hash64-1.psxlabstate").writeBytes(
+            buildPsxLabStateBytes(version = 3, game = "/roms/mgs.chd", disc = "SLUS-00594", identity = "psx:SLUS-00594:${"b".repeat(64)}")
+        )
+        val scannedState = ShizukuFileHelper.scanSingleArmsX1Save(filesDir, "SSTATE_PSXLAB_ABCDEF0123456789")
+        assertNotNull(scannedState)
+        assertEquals(listOf("SLUS-00594"), scannedState?.containedTitleIds)
+    }
+
     private fun buildFormattedPs1MemcardBytes(saveNames: List<String>): ByteArray {
         val image = ByteArray(Ps1MemcardInspector.RAW_MEMCARD_SIZE) { 0xFF.toByte() }
         // Frame 0: header "MC"

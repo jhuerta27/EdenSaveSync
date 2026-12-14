@@ -180,7 +180,7 @@
     <string name="dialog_armsx3_folder_option_a_steps">1. Abre la app Shizuku e iníciala mediante Depuración inalámbrica.\n2. Pulsa el botón de abajo y acepta el permiso de Shizuku.\n3. La app accederá automáticamente tanto a las partidas guardadas como a los estados de ARMSX3.</string>
     <string name="dialog_armsx3_folder_option_a_button">Conectar con Shizuku</string>
     <string name="dialog_armsx3_folder_option_b_title">Opción B — Selector SAF directo (Consolas Android o carpeta personalizada):</string>
-    <string name="dialog_armsx3_folder_option_b_desc">Selecciona la carpeta de datos de ARMSX3 (que contiene config/dev_hdd0 y config/savestates) o Android/data/com.armsx3/files.</string>
+    <string name="dialog_armsx3_folder_option_b_desc">Selecciona la carpeta de datos de ARMSX3 (que contiene config/dev_hdd0 y config/savestates), Android/data/com.armsx3/files o Android/data/com.armsx3.play/files.</string>
     <string name="dialog_armsx3_folder_option_b_button">Abrir carpeta files de ARMSX3 o personalizada</string>
     <string name="dialog_folder_unlink_button">Desvincular esta carpeta</string>
 
