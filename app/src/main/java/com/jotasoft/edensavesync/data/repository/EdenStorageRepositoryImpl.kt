@@ -34,7 +34,9 @@ class EdenStorageRepositoryImpl @Inject constructor(
         if (prefs.peanutsTreeUri != null) add(LocalSaveSource.PEANUTS_NATIVE)
         if (prefs.bananaTreeUri != null) add(LocalSaveSource.BANANA_NATIVE)
         if (prefs.asterwakeTreeUri != null) add(LocalSaveSource.ASTERWAKE)
+        if (prefs.armsX1TreeUri != null) add(LocalSaveSource.ARMSX1)
         if (prefs.armsX2TreeUri != null) add(LocalSaveSource.ARMSX2)
+        if (prefs.armsX3TreeUri != null) add(LocalSaveSource.ARMSX3)
     }
 
     override fun getFolderUriString(source: LocalSaveSource): String? =
@@ -47,7 +49,9 @@ class EdenStorageRepositoryImpl @Inject constructor(
             LocalSaveSource.PEANUTS_NATIVE -> prefs.peanutsTreeUri = parsed
             LocalSaveSource.BANANA_NATIVE -> prefs.bananaTreeUri = parsed
             LocalSaveSource.ASTERWAKE -> prefs.asterwakeTreeUri = parsed
+            LocalSaveSource.ARMSX1 -> prefs.armsX1TreeUri = parsed
             LocalSaveSource.ARMSX2 -> prefs.armsX2TreeUri = parsed
+            LocalSaveSource.ARMSX3 -> prefs.armsX3TreeUri = parsed
         }
     }
 
@@ -71,7 +75,7 @@ class EdenStorageRepositoryImpl @Inject constructor(
             ) { source ->
                 val uri = treeUriFor(source) ?: return@scanAllSources "" to emptyList()
                 if (ShizukuFileClient.supportsShizuku(source) && ShizukuFileClient.isShizukuUri(uri)) {
-                    "" to shizukuFileClient.scanLocalSaves(source)
+                    "" to shizukuFileClient.scanLocalSaves(source, uri)
                 } else {
                     storageManager.scanLocalSaves(uri, source)
                 }
@@ -94,7 +98,7 @@ class EdenStorageRepositoryImpl @Inject constructor(
                 val uri = treeUriFor(source) ?: continue
                 try {
                     val save = if (ShizukuFileClient.supportsShizuku(source) && ShizukuFileClient.isShizukuUri(uri)) {
-                        shizukuFileClient.scanSingleSave(titleId, source)
+                        shizukuFileClient.scanSingleSave(titleId, source, uri)
                     } else {
                         storageManager.scanSingleTitleSave(uri, titleId, source)
                     }
@@ -133,7 +137,7 @@ class EdenStorageRepositoryImpl @Inject constructor(
             val uri = treeUriFor(source) ?: continue
             val exported = try {
                 if (ShizukuFileClient.supportsShizuku(source) && ShizukuFileClient.isShizukuUri(uri)) {
-                    shizukuFileClient.exportSaveToZip(titleId, destZipFile, source)
+                    shizukuFileClient.exportSaveToZip(titleId, destZipFile, source, uri)
                 } else {
                     storageManager.exportTitleSaveToZip(uri, titleId, destZipFile, source)
                 }
@@ -164,7 +168,7 @@ class EdenStorageRepositoryImpl @Inject constructor(
             val uri = treeUriFor(source) ?: continue
             val errorMsg = try {
                 val ok = if (ShizukuFileClient.supportsShizuku(source) && ShizukuFileClient.isShizukuUri(uri)) {
-                    shizukuFileClient.importSaveFromZip(titleId, srcZipFile, source) { backupZip ->
+                    shizukuFileClient.importSaveFromZip(titleId, srcZipFile, source, uri) { backupZip ->
                         storageManager.saveBackupFromZip(titleId, backupZip, source.console)
                     }
                 } else {
@@ -216,7 +220,9 @@ class EdenStorageRepositoryImpl @Inject constructor(
         LocalSaveSource.PEANUTS_NATIVE -> prefs.peanutsTreeUri
         LocalSaveSource.BANANA_NATIVE -> prefs.bananaTreeUri
         LocalSaveSource.ASTERWAKE -> prefs.asterwakeTreeUri
+        LocalSaveSource.ARMSX1 -> prefs.armsX1TreeUri
         LocalSaveSource.ARMSX2 -> prefs.armsX2TreeUri
+        LocalSaveSource.ARMSX3 -> prefs.armsX3TreeUri
     }
 }
 
@@ -280,6 +286,8 @@ internal object MultiSourceStorageHelper {
         LocalSaveSource.PEANUTS_NATIVE -> "Peanuts Native"
         LocalSaveSource.BANANA_NATIVE -> "Banana Native"
         LocalSaveSource.ASTERWAKE -> "Asterwake"
+        LocalSaveSource.ARMSX1 -> "ARMSX1"
         LocalSaveSource.ARMSX2 -> "ARMSX2"
+        LocalSaveSource.ARMSX3 -> "ARMSX3"
     }
 }

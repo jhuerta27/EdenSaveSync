@@ -1,13 +1,17 @@
 package com.jotasoft.edensavesync.data.mapper
 
 import com.jotasoft.edensavesync.data.cloud.model.DriveFileMetadata
+import com.jotasoft.edensavesync.data.storage.ArmsX1SaveLayout
 import com.jotasoft.edensavesync.data.storage.ArmsX2SaveLayout
+import com.jotasoft.edensavesync.data.storage.ArmsX3SaveLayout
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.RemoteSaveGame
 import org.json.JSONObject
 import java.time.Instant
 
 object DriveFileMapper {
+
+    private val SWITCH_HEX_16_REGEX = Regex("^[0-9A-F]{16}$")
 
     fun fromJson(
         fileObj: JSONObject,
@@ -46,8 +50,10 @@ object DriveFileMapper {
         val normalizedTitleId = rawTitleId.trim().uppercase()
         val titleId = when (console) {
             ConsolePlatform.SWITCH,
-            ConsolePlatform.SWITCH_2 -> normalizedTitleId.takeIf { it.length == 16 }
+            ConsolePlatform.SWITCH_2 -> normalizedTitleId.takeIf(SWITCH_HEX_16_REGEX::matches)
+            ConsolePlatform.PS1 -> normalizedTitleId.takeIf(ArmsX1SaveLayout::isValidPs1DriveTitleId)
             ConsolePlatform.PS2 -> normalizedTitleId.takeIf(ArmsX2SaveLayout::isValidPs2DriveTitleId)
+            ConsolePlatform.PS3 -> normalizedTitleId.takeIf(ArmsX3SaveLayout::isValidPs3DriveTitleId)
         } ?: return null
 
         val driveModTimeMs = metadata.modifiedTime?.let {

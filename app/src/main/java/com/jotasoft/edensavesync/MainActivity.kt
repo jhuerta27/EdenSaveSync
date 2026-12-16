@@ -90,7 +90,9 @@ class MainActivity : ComponentActivity() {
                             LocalSaveSource.PEANUTS_NATIVE -> storageManager.createOpenPeanutsFolderIntent()
                             LocalSaveSource.BANANA_NATIVE -> storageManager.createOpenBananaFolderIntent()
                             LocalSaveSource.ASTERWAKE -> storageManager.createOpenAsterwakeFolderIntent()
+                            LocalSaveSource.ARMSX1 -> storageManager.createOpenArmsX1FolderIntent()
                             LocalSaveSource.ARMSX2 -> storageManager.createOpenArmsX2FolderIntent()
+                            LocalSaveSource.ARMSX3 -> storageManager.createOpenArmsX3FolderIntent()
                         }
                     },
                     onConnectWithShizuku = ::connectWithShizuku,
@@ -117,7 +119,7 @@ class MainActivity : ComponentActivity() {
         if (!ShizukuFileClient.supportsShizuku(source)) return
         cancelShizukuPermissionListener?.invoke()
         cancelShizukuPermissionListener = null
-        val shizukuUri = ShizukuFileClient.shizukuUriFor(source).toUri()
+        val shizukuUri = shizukuFileClient.resolveShizukuUriFor(source).toUri()
         when (shizukuFileClient.checkStatus()) {
             ShizukuStatus.NOT_INSTALLED -> viewModel.showStatusError(R.string.msg_shizuku_not_installed)
             ShizukuStatus.NOT_RUNNING -> viewModel.showStatusError(R.string.msg_shizuku_not_running)

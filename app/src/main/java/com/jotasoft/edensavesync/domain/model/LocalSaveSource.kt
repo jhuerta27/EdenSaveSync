@@ -5,7 +5,9 @@ enum class LocalSaveSource(val console: ConsolePlatform) {
     PEANUTS_NATIVE(ConsolePlatform.SWITCH),
     BANANA_NATIVE(ConsolePlatform.SWITCH_2),
     ASTERWAKE(ConsolePlatform.SWITCH_2),
-    ARMSX2(ConsolePlatform.PS2);
+    ARMSX1(ConsolePlatform.PS1),
+    ARMSX2(ConsolePlatform.PS2),
+    ARMSX3(ConsolePlatform.PS3);
 
     companion object {
         fun forConsole(console: ConsolePlatform): List<LocalSaveSource> =

@@ -8,7 +8,7 @@ import kotlin.system.exitProcess
 /**
  * Servicio ejecutado dentro del proceso privilegiado de Shizuku (`shell`) para leer y escribir
  * carpetas de guardados restringidas dentro de `/storage/emulated/0/Android/data/`
- * (Peanuts Native, Banana Native, Asterwake y ARMSX2).
+ * (Peanuts Native, Banana Native, Asterwake, ARMSX1, ARMSX2 y ARMSX3).
  */
 @Keep
 class ShizukuFileService : IShizukuFileService.Stub {
@@ -51,4 +51,38 @@ class ShizukuFileService : IShizukuFileService.Stub {
 
     override fun importArmsX2SaveFromZip(armsX2FilesDirPath: String, titleId: String, sourceZipPath: String): Boolean =
         ShizukuFileHelper.importArmsX2SaveFromZip(File(armsX2FilesDirPath), titleId, File(sourceZipPath))
+
+    override fun scanArmsX1SavesJson(armsX1FilesDirPath: String): String =
+        ShizukuFileHelper.toJsonArray(ShizukuFileHelper.scanArmsX1Saves(File(armsX1FilesDirPath)))
+
+    override fun scanSingleArmsX1SaveJson(armsX1FilesDirPath: String, titleId: String): String? =
+        ShizukuFileHelper.scanSingleArmsX1Save(File(armsX1FilesDirPath), titleId)
+            ?.let(ShizukuFileHelper::toJsonObject)
+            ?.toString()
+
+    override fun exportArmsX1SaveToZip(armsX1FilesDirPath: String, titleId: String, targetZipPath: String): Boolean =
+        ShizukuFileHelper.exportArmsX1SaveToZip(File(armsX1FilesDirPath), titleId, File(targetZipPath))
+
+    override fun importArmsX1SaveFromZip(armsX1FilesDirPath: String, titleId: String, sourceZipPath: String): Boolean =
+        ShizukuFileHelper.importArmsX1SaveFromZip(File(armsX1FilesDirPath), titleId, File(sourceZipPath))
+
+    override fun scanArmsX3SavesJson(armsX3FilesDirPath: String): String =
+        ShizukuFileHelper.toJsonArray(ShizukuFileHelper.scanArmsX3Saves(File(armsX3FilesDirPath)))
+
+    override fun scanSingleArmsX3SaveJson(armsX3FilesDirPath: String, titleId: String): String? =
+        ShizukuFileHelper.scanSingleArmsX3Save(File(armsX3FilesDirPath), titleId)
+            ?.let(ShizukuFileHelper::toJsonObject)
+            ?.toString()
+
+    override fun exportArmsX3SaveToZip(armsX3FilesDirPath: String, titleId: String, targetZipPath: String): Boolean =
+        ShizukuFileHelper.exportArmsX3SaveToZip(File(armsX3FilesDirPath), titleId, File(targetZipPath))
+
+    override fun importArmsX3SaveFromZip(armsX3FilesDirPath: String, titleId: String, sourceZipPath: String): Boolean {
+        val filesDir = File(armsX3FilesDirPath)
+        val imported = ShizukuFileHelper.importArmsX3SaveFromZip(filesDir, titleId, File(sourceZipPath))
+        if (!imported && ShizukuFileHelper.isArmsX3ImportDirReadOnly(filesDir, titleId)) {
+            throw SecurityException(ShizukuFileHelper.ARMSX3_READONLY_PERMISSION_MARKER)
+        }
+        return imported
+    }
 }

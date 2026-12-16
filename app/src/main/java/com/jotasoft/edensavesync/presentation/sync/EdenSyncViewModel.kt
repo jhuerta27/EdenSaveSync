@@ -63,7 +63,9 @@ class EdenSyncViewModel @Inject constructor(
             LocalSaveSource.PEANUTS_NATIVE -> R.string.msg_peanuts_folder_linked
             LocalSaveSource.BANANA_NATIVE -> R.string.msg_banana_folder_linked
             LocalSaveSource.ASTERWAKE -> R.string.msg_asterwake_folder_linked
+            LocalSaveSource.ARMSX1 -> R.string.msg_armsx1_folder_linked
             LocalSaveSource.ARMSX2 -> R.string.msg_armsx2_folder_linked
+            LocalSaveSource.ARMSX3 -> R.string.msg_armsx3_folder_linked
         }
         _uiState.update { state ->
             state.copy(
@@ -82,7 +84,9 @@ class EdenSyncViewModel @Inject constructor(
             LocalSaveSource.PEANUTS_NATIVE -> R.string.msg_peanuts_folder_unlinked
             LocalSaveSource.BANANA_NATIVE -> R.string.msg_banana_folder_unlinked
             LocalSaveSource.ASTERWAKE -> R.string.msg_asterwake_folder_unlinked
+            LocalSaveSource.ARMSX1 -> R.string.msg_armsx1_folder_unlinked
             LocalSaveSource.ARMSX2 -> R.string.msg_armsx2_folder_unlinked
+            LocalSaveSource.ARMSX3 -> R.string.msg_armsx3_folder_unlinked
         }
         _uiState.update { state ->
             state.copy(

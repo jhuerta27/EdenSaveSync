@@ -357,15 +357,26 @@ internal object SaveSyncOperations {
                     console = item.console
                 ).getOrThrow()
             }
+            val updatedLocal = storageRepo.scanSingleSave(item.titleId, item.console)
             val recordKey = AppPreferences.recordKey(item.console, item.titleId)
             if (remote.gameName.isNotBlank() &&
                 !SaveReconciler.isFallbackGameName(remote.gameName) &&
                 GameTitleCatalog.resolveTitle(item.titleId, item.console) == null &&
+                SaveReconciler.resolvePs1SaveStateTitleFromContained(
+                    item.console,
+                    item.titleId,
+                    remote.containedTitleIds
+                ) == null &&
+                SaveReconciler.resolvePs3SaveDataTitleFromContained(
+                    item.console,
+                    item.titleId,
+                    remote.containedTitleIds
+                ) == null &&
+                updatedLocal?.detectedTitle.isNullOrBlank() &&
                 getCustomGameNames()[recordKey].isNullOrBlank()
             ) {
                 setCustomGameName(item.titleId, remote.gameName)
             }
-            val updatedLocal = storageRepo.scanSingleSave(item.titleId, item.console)
             val effectiveHash = updatedLocal?.contentHash?.takeIf { it.isNotBlank() } ?: remote.contentHash
             val effectiveLocalTs = updatedLocal?.lastModifiedMs?.takeIf { it > 0L } ?: remote.lastModifiedMs
             onRecordSynced(item.titleId, effectiveHash, remote.lastModifiedMs, effectiveLocalTs)

@@ -130,7 +130,9 @@ fun EdenSyncScreen(
                 LocalSaveSource.PEANUTS_NATIVE,
                 LocalSaveSource.BANANA_NATIVE,
                 LocalSaveSource.ASTERWAKE,
-                LocalSaveSource.ARMSX2 -> onConnectWithShizuku(source)
+                LocalSaveSource.ARMSX1,
+                LocalSaveSource.ARMSX2,
+                LocalSaveSource.ARMSX3 -> onConnectWithShizuku(source)
             }
         },
         onUnlinkFolder = viewModel::onUnlinkFolder,
@@ -176,13 +178,7 @@ fun EdenSyncContent(
     var showDeviceNameDialog by remember { mutableStateOf(false) }
     var gameToRename by remember { mutableStateOf<GameSyncItem?>(null) }
     var expandedConsoleKeys by rememberSaveable {
-        mutableStateOf(
-            if (uiState.hasAnyLocalFolder) {
-                emptyList()
-            } else {
-                ConsolePlatform.entries.map { it.storageKey }
-            }
-        )
+        mutableStateOf(emptyList<String>())
     }
     val expandedConsoles = remember(expandedConsoleKeys) {
         expandedConsoleKeys.mapNotNull(ConsolePlatform::fromStorageKey).toSet()

@@ -2,6 +2,8 @@ package com.jotasoft.edensavesync.data.repository
 
 import com.jotasoft.edensavesync.data.catalog.GameTitleCatalog
 import com.jotasoft.edensavesync.data.storage.AppPreferences
+import com.jotasoft.edensavesync.data.storage.ArmsX1SaveLayout
+import com.jotasoft.edensavesync.data.storage.ArmsX3SaveLayout
 import com.jotasoft.edensavesync.domain.model.ConsolePlatform
 import com.jotasoft.edensavesync.domain.model.GameSyncItem
 import com.jotasoft.edensavesync.domain.model.LocalSaveGame
@@ -15,9 +17,52 @@ internal object SaveReconciler {
         name.startsWith("Juego de Switch") ||
             name.startsWith("Switch Game") ||
             name.startsWith("Switch 2 Game") ||
+            name.startsWith("PS1 Memory Card (") ||
+            name.startsWith("PS1 Save States (") ||
+            name.startsWith("PS1 Save (") ||
+            name.startsWith("Juego de PS1 (") ||
             name.startsWith("PS2 Memory Card (") ||
             name.startsWith("PS2 Save States (") ||
-            name.startsWith("PS2 Save (")
+            name.startsWith("PS2 Save (") ||
+            name.startsWith("Juego de PS2 (") ||
+            name.startsWith("PS3 Game (") ||
+            name.startsWith("PS3 Save States (") ||
+            name.startsWith("PS3 Save (") ||
+            name.startsWith("Juego de PS3 (") ||
+            name.startsWith("Partida de PS3 (")
+
+    fun resolvePs1SaveStateTitleFromContained(
+        console: ConsolePlatform,
+        titleId: String,
+        containedTitleIds: List<String>
+    ): String? {
+        if (console != ConsolePlatform.PS1 ||
+            ArmsX1SaveLayout.categoryOf(titleId) != ArmsX1SaveLayout.SaveCategory.SAVE_STATE ||
+            containedTitleIds.isEmpty()
+        ) {
+            return null
+        }
+        val baseTitle = containedTitleIds.firstNotNullOfOrNull { serial ->
+            GameTitleCatalog.resolveTitle(serial, ConsolePlatform.PS1)
+        } ?: return null
+        return "$baseTitle (Save States)"
+    }
+
+    fun resolvePs3SaveDataTitleFromContained(
+        console: ConsolePlatform,
+        titleId: String,
+        containedTitleIds: List<String>
+    ): String? {
+        if (console != ConsolePlatform.PS3 ||
+            ArmsX3SaveLayout.categoryOf(titleId) != ArmsX3SaveLayout.SaveCategory.SAVE_DATA ||
+            containedTitleIds.isEmpty()
+        ) {
+            return null
+        }
+        return containedTitleIds.firstNotNullOfOrNull { serial ->
+            GameTitleCatalog.resolveTitle(serial, ConsolePlatform.PS3)
+        }
+    }
 
     fun selectLatestLocalSave(
         candidates: List<LocalSaveGame>,
@@ -91,8 +136,15 @@ internal object SaveReconciler {
             val recordKey = AppPreferences.recordKey(console, titleId)
             val syncedRecord = syncedRecords[recordKey]
 
+            val effectiveContained = local?.containedTitleIds?.ifEmpty { null }
+                ?: remote?.containedTitleIds.orEmpty()
             val displayName = customNames[recordKey]?.takeIf { it.isNotBlank() }
                 ?: GameTitleCatalog.resolveTitle(titleId, console)
+                ?: resolvePs1SaveStateTitleFromContained(console, titleId, effectiveContained)
+                ?: resolvePs3SaveDataTitleFromContained(console, titleId, effectiveContained)
+                ?: local?.detectedTitle?.takeIf {
+                    it.isNotBlank() && !isFallbackGameName(it)
+                }
                 ?: remote?.gameName?.takeIf {
                     it.isNotBlank() && !isFallbackGameName(it)
                 }

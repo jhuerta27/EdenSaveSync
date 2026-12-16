@@ -22,7 +22,7 @@
         android:name="android.software.leanback"
         android:required="false" />
 
-    <!-- Consultar paquetes de Eden, Peanuts Native, Banana Native, Asterwake y ARMSX2 para verificar instalación, iconos y DocumentsProvider -->
+    <!-- Consultar paquetes de Eden, Peanuts Native, Banana Native, Asterwake, ARMSX1, ARMSX2 y ARMSX3 para verificar instalación, iconos y DocumentsProvider -->
     <queries>
         <package android:name="dev.eden.eden_emulator" />
         <package android:name="dev.eden.eden_emulator.ea" />
@@ -30,7 +30,10 @@
         <package android:name="dev.nxnative.android.peanuts" />
         <package android:name="dev.bananative.android" />
         <package android:name="dev.asterwake.android" />
+        <package android:name="com.nanodata.armsx" />
         <package android:name="come.nanodata.armsx2" />
+        <package android:name="com.armsx3" />
+        <package android:name="com.armsx3.play" />
         <package android:name="moe.shizuku.privileged.api" />
         <intent>
             <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
