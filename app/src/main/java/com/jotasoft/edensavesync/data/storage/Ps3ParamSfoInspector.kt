@@ -15,6 +15,27 @@ internal object Ps3ParamSfoInspector {
     private const val FMT_UTF8_STRING = 0x0204
     const val MAX_SFO_BYTES = 1024 * 1024
     private const val MAX_ENTRY_COUNT = 4096L
+    private const val MAX_DETECTED_TITLE_CHARS = 96
+    private val WHITESPACE_REGEX = Regex("\\s+")
+
+    /**
+     * Limpia el campo `TITLE` de un `PARAM.SFO` de PS3 (algunos juegos incrustan saltos de línea,
+     * caracteres de control o espacios duplicados) para usarlo como nombre legible en UI y Drive.
+     */
+    fun sanitizeGameTitle(rawTitle: String?): String? {
+        if (rawTitle.isNullOrBlank()) return null
+        val cleaned = buildString(rawTitle.length) {
+            for (ch in rawTitle) {
+                when {
+                    ch == '\r' || ch == '\n' || ch == '\t' -> append(' ')
+                    ch.code < 0x20 || ch.code == 0x7F -> Unit
+                    else -> append(ch)
+                }
+            }
+        }.replace(WHITESPACE_REGEX, " ").trim()
+        if (cleaned.isEmpty()) return null
+        return cleaned.take(MAX_DETECTED_TITLE_CHARS).trim().takeIf { it.isNotEmpty() }
+    }
 
     fun readFile(file: File): Map<String, String> {
         if (!file.isFile || file.length() < 20L || file.length() > MAX_SFO_BYTES) return emptyMap()

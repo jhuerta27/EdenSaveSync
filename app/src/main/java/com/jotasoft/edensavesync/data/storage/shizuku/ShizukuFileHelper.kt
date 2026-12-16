@@ -730,7 +730,7 @@ internal object ShizukuFileHelper {
             for ((titleId, dirs) in grouped) {
                 val stats = computeDirectoriesGroupStats(dirs)
                 if (stats.fileCount == 0) continue
-                val containedSerials = extractPs3SaveDataSerials(dirs)
+                val metadata = extractPs3SaveDataMetadata(dirs)
                 val candidate = LocalSaveGame(
                     titleId = titleId,
                     userProfileId = savedataDir.parentFile?.name?.takeIf(ArmsX3SaveLayout::isUserIdDirName).orEmpty(),
@@ -739,7 +739,8 @@ internal object ShizukuFileHelper {
                     fileCount = stats.fileCount,
                     contentHash = stats.contentHash,
                     source = source,
-                    containedTitleIds = containedSerials
+                    containedTitleIds = metadata.containedTitleIds,
+                    detectedTitle = metadata.detectedTitle
                 )
                 val existing = savesByTitle[titleId]
                 if (existing == null || candidate.lastModifiedMs > existing.lastModifiedMs) {
@@ -796,6 +797,7 @@ internal object ShizukuFileHelper {
                     if (dirs.isEmpty()) continue
                     val stats = computeDirectoriesGroupStats(dirs)
                     if (stats.fileCount == 0) continue
+                    val metadata = extractPs3SaveDataMetadata(dirs)
                     val candidate = LocalSaveGame(
                         titleId = normalized,
                         userProfileId = savedataDir.parentFile?.name?.takeIf(ArmsX3SaveLayout::isUserIdDirName).orEmpty(),
@@ -804,7 +806,8 @@ internal object ShizukuFileHelper {
                         fileCount = stats.fileCount,
                         contentHash = stats.contentHash,
                         source = source,
-                        containedTitleIds = extractPs3SaveDataSerials(dirs)
+                        containedTitleIds = metadata.containedTitleIds,
+                        detectedTitle = metadata.detectedTitle
                     )
                     if (latest == null || candidate.lastModifiedMs > latest.lastModifiedMs) {
                         latest = candidate
@@ -1279,18 +1282,31 @@ internal object ShizukuFileHelper {
         return slotsDir?.listFiles().orEmpty().any { it.isFile && ArmsX3SaveLayout.isSaveStateFileName(it.name) }
     }
 
-    private fun extractPs3SaveDataSerials(dirs: List<File>): List<String> =
-        dirs.sortedBy { it.name }
-            .mapNotNull { dir ->
-                val sfoFile = dir.listFiles()?.firstOrNull {
-                    it.isFile && it.name.equals("PARAM.SFO", ignoreCase = true)
-                } ?: return@mapNotNull null
-                val sfo = Ps3ParamSfoInspector.readFile(sfoFile)
-                val rawId = sfo["TITLE_ID"]?.takeIf { it.isNotBlank() }
-                    ?: sfo["SAVEDATA_DIRECTORY"]?.takeIf { it.isNotBlank() }
-                rawId?.let(ArmsX3SaveLayout::extractPs3Serial)
+    private data class Ps3SaveDataMetadata(
+        val containedTitleIds: List<String>,
+        val detectedTitle: String?
+    )
+
+    private fun extractPs3SaveDataMetadata(dirs: List<File>): Ps3SaveDataMetadata {
+        val serials = linkedSetOf<String>()
+        var detectedTitle: String? = null
+        for (dir in dirs.sortedBy { it.name }) {
+            val sfoFile = dir.listFiles()?.firstOrNull {
+                it.isFile && it.name.equals("PARAM.SFO", ignoreCase = true)
+            } ?: continue
+            val sfo = Ps3ParamSfoInspector.readFile(sfoFile)
+            val rawId = sfo["TITLE_ID"]?.takeIf { it.isNotBlank() }
+                ?: sfo["SAVEDATA_DIRECTORY"]?.takeIf { it.isNotBlank() }
+            rawId?.let(ArmsX3SaveLayout::extractPs3Serial)?.let(serials::add)
+            if (detectedTitle == null) {
+                detectedTitle = Ps3ParamSfoInspector.sanitizeGameTitle(sfo["TITLE"])
             }
-            .distinct()
+        }
+        return Ps3SaveDataMetadata(
+            containedTitleIds = serials.toList(),
+            detectedTitle = detectedTitle
+        )
+    }
 
     private fun computeDirectoriesGroupStats(dirs: List<File>): DirStats {
         var maxModified = 0L
@@ -1845,6 +1861,9 @@ internal object ShizukuFileHelper {
         if (save.isEmptyContainer) {
             put("isEmptyContainer", true)
         }
+        if (!save.detectedTitle.isNullOrBlank()) {
+            put("detectedTitle", save.detectedTitle)
+        }
     }
 
     fun fromJsonObject(
@@ -1868,7 +1887,8 @@ internal object ShizukuFileHelper {
             contentHash = obj.optString("contentHash", ""),
             source = source,
             containedTitleIds = contained,
-            isEmptyContainer = obj.optBoolean("isEmptyContainer", false)
+            isEmptyContainer = obj.optBoolean("isEmptyContainer", false),
+            detectedTitle = obj.optString("detectedTitle", "").trim().takeIf { it.isNotEmpty() }
         )
     }
 

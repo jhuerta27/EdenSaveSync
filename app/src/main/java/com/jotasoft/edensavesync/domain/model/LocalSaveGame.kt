@@ -10,7 +10,8 @@ data class LocalSaveGame(
     val source: LocalSaveSource = LocalSaveSource.EDEN,
     val isMirroredAcrossAllConfiguredSources: Boolean = true,
     val containedTitleIds: List<String> = emptyList(),
-    val isEmptyContainer: Boolean = false
+    val isEmptyContainer: Boolean = false,
+    val detectedTitle: String? = null
 ) {
     val console: ConsolePlatform
         get() = source.console

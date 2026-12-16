@@ -82,6 +82,10 @@ class GameTitleCatalogTest {
         assertEquals("Demon's Souls", ps3Parsed?.get("BLUS30443"))
         assertEquals("Dark Souls", ps3Parsed?.get("BLUS30782"))
         assertEquals("God of War III", ps3Parsed?.get("BCUS98111"))
+        assertEquals("Final Fantasy XIII", ps3Parsed?.get("MRTC00003"))
+        assertEquals("Star Ocean: The Last Hope - International", ps3Parsed?.get("MRTC00001"))
+        assertEquals("Sengoku Basara: Samurai Heroes", ps3Parsed?.get("MRTC00005"))
+        assertEquals("Cabela's Dangerous Hunts 2011", ps3Parsed?.get("MRTC00016"))
     }
 
     @Test

@@ -1460,6 +1460,7 @@ class EdenStorageManager @Inject constructor(
             for ((titleId, docs) in grouped) {
                 val stats = computeDocumentDirectoriesGroupStats(docs)
                 if (stats.fileCount == 0) continue
+                val metadata = extractPs3SaveDataDocMetadata(docs)
                 val candidate = LocalSaveGame(
                     titleId = titleId,
                     userProfileId = userId,
@@ -1468,7 +1469,8 @@ class EdenStorageManager @Inject constructor(
                     fileCount = stats.fileCount,
                     contentHash = stats.contentHash,
                     source = LocalSaveSource.ARMSX3,
-                    containedTitleIds = extractPs3SaveDataDocSerials(docs)
+                    containedTitleIds = metadata.containedTitleIds,
+                    detectedTitle = metadata.detectedTitle
                 )
                 val existing = savesByTitle[titleId]
                 if (existing == null || candidate.lastModifiedMs > existing.lastModifiedMs) {
@@ -1520,6 +1522,7 @@ class EdenStorageManager @Inject constructor(
                     if (docs.isEmpty()) continue
                     val stats = computeDocumentDirectoriesGroupStats(docs)
                     if (stats.fileCount == 0) continue
+                    val metadata = extractPs3SaveDataDocMetadata(docs)
                     val candidate = LocalSaveGame(
                         titleId = normalized,
                         userProfileId = userId,
@@ -1528,7 +1531,8 @@ class EdenStorageManager @Inject constructor(
                         fileCount = stats.fileCount,
                         contentHash = stats.contentHash,
                         source = LocalSaveSource.ARMSX3,
-                        containedTitleIds = extractPs3SaveDataDocSerials(docs)
+                        containedTitleIds = metadata.containedTitleIds,
+                        detectedTitle = metadata.detectedTitle
                     )
                     if (latest == null || candidate.lastModifiedMs > latest.lastModifiedMs) {
                         latest = candidate
@@ -1839,19 +1843,32 @@ class EdenStorageManager @Inject constructor(
         }
     }
 
-    private fun extractPs3SaveDataDocSerials(docs: List<DocumentFile>): List<String> =
-        docs.sortedBy { it.name.orEmpty() }
-            .mapNotNull { dir ->
-                val sfoDoc = dir.findFileIgnoreCase("PARAM.SFO") ?: return@mapNotNull null
-                if (!sfoDoc.isFile) return@mapNotNull null
-                val sfo = runCatching {
-                    context.contentResolver.openInputStream(sfoDoc.uri)?.use(Ps3ParamSfoInspector::readStream)
-                }.getOrNull().orEmpty()
-                val rawId = sfo["TITLE_ID"]?.takeIf { it.isNotBlank() }
-                    ?: sfo["SAVEDATA_DIRECTORY"]?.takeIf { it.isNotBlank() }
-                rawId?.let(ArmsX3SaveLayout::extractPs3Serial)
+    private data class Ps3SaveDataDocMetadata(
+        val containedTitleIds: List<String>,
+        val detectedTitle: String?
+    )
+
+    private fun extractPs3SaveDataDocMetadata(docs: List<DocumentFile>): Ps3SaveDataDocMetadata {
+        val serials = linkedSetOf<String>()
+        var detectedTitle: String? = null
+        for (dir in docs.sortedBy { it.name.orEmpty() }) {
+            val sfoDoc = dir.findFileIgnoreCase("PARAM.SFO") ?: continue
+            if (!sfoDoc.isFile) continue
+            val sfo = runCatching {
+                context.contentResolver.openInputStream(sfoDoc.uri)?.use(Ps3ParamSfoInspector::readStream)
+            }.getOrNull().orEmpty()
+            val rawId = sfo["TITLE_ID"]?.takeIf { it.isNotBlank() }
+                ?: sfo["SAVEDATA_DIRECTORY"]?.takeIf { it.isNotBlank() }
+            rawId?.let(ArmsX3SaveLayout::extractPs3Serial)?.let(serials::add)
+            if (detectedTitle == null) {
+                detectedTitle = Ps3ParamSfoInspector.sanitizeGameTitle(sfo["TITLE"])
             }
-            .distinct()
+        }
+        return Ps3SaveDataDocMetadata(
+            containedTitleIds = serials.toList(),
+            detectedTitle = detectedTitle
+        )
+    }
 
     private fun computeDocumentDirectoriesGroupStats(dirs: List<DocumentFile>): DirStats {
         var maxModified = 0L

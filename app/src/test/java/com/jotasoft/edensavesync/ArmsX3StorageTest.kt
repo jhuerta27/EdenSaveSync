@@ -364,6 +364,66 @@ class ArmsX3StorageTest {
         assertEquals("Portal 2", merged.first().displayName)
     }
 
+    @Test
+    fun paramSfoTitleFallback_scansSanitizesSerializesAndResolvesUncatalogedPs3Games() {
+        val root = tempFolder.newFolder("armsx3_sfo_title", "files")
+        val saveDir = File(root, "config/dev_hdd0/home/00000001/savedata/MRTC9999900").apply { mkdirs() }
+        File(saveDir, "PARAM.SFO").writeBytes(
+            buildParamSfoBytes(
+                mapOf(
+                    "TITLE" to "FINAL FANTASY XIII\n\t  Save\u0007 Data",
+                    "TITLE_ID" to "MRTC99999",
+                    "SAVEDATA_DIRECTORY" to "MRTC9999900"
+                )
+            )
+        )
+        File(saveDir, "SAVE.DAT").writeText("ff13-save-bytes")
+
+        val scanned = ShizukuFileHelper.scanArmsX3Saves(root)
+        assertEquals(1, scanned.size)
+        val save = scanned.first()
+        assertEquals("SAVEDATA_MRTC99999", save.titleId)
+        assertEquals("FINAL FANTASY XIII Save Data", save.detectedTitle)
+
+        // Single scan and AIDL JSON round-trip preserve detectedTitle
+        val single = ShizukuFileHelper.scanSingleArmsX3Save(root, save.titleId)
+        assertEquals("FINAL FANTASY XIII Save Data", single?.detectedTitle)
+        val decoded = ShizukuFileHelper.fromJsonArray(
+            ShizukuFileHelper.toJsonArray(scanned),
+            LocalSaveSource.ARMSX3
+        )
+        assertEquals(scanned, decoded)
+
+        // When NOT in ps3.json catalog, reconciler falls back to PARAM.SFO detectedTitle
+        val mergedWithoutCatalog = SaveReconciler.mergeLocalAndRemoteByConsole(
+            locals = listOf(save),
+            remotes = emptyList(),
+            syncedRecords = emptyMap(),
+            customNames = emptyMap(),
+            getLocalBackupCount = { _, _ -> 0 }
+        )
+        assertEquals("FINAL FANTASY XIII Save Data", mergedWithoutCatalog.first().displayName)
+
+        // Catalog entry still wins over PARAM.SFO TITLE, and custom name wins over both
+        GameTitleCatalog.init(
+            context = null,
+            cachedJson = """{"MRTC99999": "Final Fantasy XIII"}""",
+            console = ConsolePlatform.PS3
+        )
+        val mergedWithCatalog = SaveReconciler.mergeLocalAndRemoteByConsole(
+            locals = listOf(save),
+            remotes = emptyList(),
+            syncedRecords = emptyMap(),
+            customNames = emptyMap(),
+            getLocalBackupCount = { _, _ -> 0 }
+        )
+        assertEquals("Final Fantasy XIII", mergedWithCatalog.first().displayName)
+
+        // Localized Spanish fallback strings are recognized as fallbacks
+        assertTrue(SaveReconciler.isFallbackGameName("Juego de PS3 (MRTC00003)"))
+        assertTrue(SaveReconciler.isFallbackGameName("PS3 Game (MRTC00003)"))
+    }
+
     private fun buildParamSfoBytes(
         entries: Map<String, String>,
         format: Int = 0x0204,

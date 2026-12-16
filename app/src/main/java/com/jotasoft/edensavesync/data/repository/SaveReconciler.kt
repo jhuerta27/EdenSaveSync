@@ -20,12 +20,16 @@ internal object SaveReconciler {
             name.startsWith("PS1 Memory Card (") ||
             name.startsWith("PS1 Save States (") ||
             name.startsWith("PS1 Save (") ||
+            name.startsWith("Juego de PS1 (") ||
             name.startsWith("PS2 Memory Card (") ||
             name.startsWith("PS2 Save States (") ||
             name.startsWith("PS2 Save (") ||
+            name.startsWith("Juego de PS2 (") ||
             name.startsWith("PS3 Game (") ||
             name.startsWith("PS3 Save States (") ||
-            name.startsWith("PS3 Save (")
+            name.startsWith("PS3 Save (") ||
+            name.startsWith("Juego de PS3 (") ||
+            name.startsWith("Partida de PS3 (")
 
     fun resolvePs1SaveStateTitleFromContained(
         console: ConsolePlatform,
@@ -138,6 +142,9 @@ internal object SaveReconciler {
                 ?: GameTitleCatalog.resolveTitle(titleId, console)
                 ?: resolvePs1SaveStateTitleFromContained(console, titleId, effectiveContained)
                 ?: resolvePs3SaveDataTitleFromContained(console, titleId, effectiveContained)
+                ?: local?.detectedTitle?.takeIf {
+                    it.isNotBlank() && !isFallbackGameName(it)
+                }
                 ?: remote?.gameName?.takeIf {
                     it.isNotBlank() && !isFallbackGameName(it)
                 }
