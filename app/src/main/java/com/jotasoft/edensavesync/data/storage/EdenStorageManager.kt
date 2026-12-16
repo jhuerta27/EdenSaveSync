@@ -965,13 +965,12 @@ class EdenStorageManager @Inject constructor(
             null
         }
 
-        if (existingToDelete.any { !deleteRecursively(it) }) {
-            throw IllegalStateException(
-                "No se pudieron eliminar por completo los archivos anteriores de $normalizedTitleId."
-            )
-        }
-
         try {
+            if (existingToDelete.any { !deleteRecursively(it) }) {
+                throw IllegalStateException(
+                    "No se pudieron eliminar por completo los archivos anteriores de $normalizedTitleId."
+                )
+            }
             extractArmsX1ZipIntoDocumentSubdir(targetSubdir, normalizedTitleId, sourceZipFile)
             return true
         } catch (ex: Exception) {
@@ -1689,13 +1688,12 @@ class EdenStorageManager @Inject constructor(
             null
         }
 
-        if (existingToDelete.any { !deleteRecursively(it) }) {
-            throw IllegalStateException(
-                "No se pudieron eliminar por completo los archivos anteriores de $normalizedTitleId."
-            )
-        }
-
         try {
+            if (existingToDelete.any { !deleteRecursively(it) }) {
+                throw IllegalStateException(
+                    "No se pudieron eliminar por completo los archivos anteriores de $normalizedTitleId."
+                )
+            }
             extractArmsX3ZipIntoDocumentSubdir(targetSubdir, normalizedTitleId, sourceZipFile)
             return true
         } catch (ex: Exception) {

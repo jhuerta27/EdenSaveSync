@@ -1656,7 +1656,7 @@ internal object ShizukuFileHelper {
         }
     }
 
-    private fun rollbackArmsX2Import(
+    internal fun rollbackArmsX2Import(
         targetSubdir: File,
         placedTargets: List<File>,
         displacedBackupDir: File?,
@@ -1671,8 +1671,15 @@ internal object ShizukuFileHelper {
             for (name in displacedNames) {
                 val oldEntry = File(displacedBackupDir, name)
                 val originalLoc = File(targetSubdir, name)
-                if (oldEntry.exists() && !originalLoc.exists()) {
-                    runCatching { oldEntry.renameTo(originalLoc) }
+                if (!oldEntry.exists()) continue
+                runCatching {
+                    if (originalLoc.exists()) {
+                        originalLoc.deleteRecursively()
+                    }
+                    val restored = !originalLoc.exists() && oldEntry.renameTo(originalLoc)
+                    if (!restored && oldEntry.copyRecursively(originalLoc, overwrite = true)) {
+                        oldEntry.deleteRecursively()
+                    }
                 }
             }
             if (displacedBackupDir.listFiles().isNullOrEmpty()) {

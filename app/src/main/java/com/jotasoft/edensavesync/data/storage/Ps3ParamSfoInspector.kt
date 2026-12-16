@@ -89,8 +89,16 @@ internal object Ps3ParamSfoInspector {
                 val key = String(bytes, keyStart, keyEnd - keyStart, Charsets.UTF_8)
 
                 val valueStart = dataAt.toInt()
-                var valueEnd = (dataAt + len).toInt()
-                while (valueEnd > valueStart && bytes[valueEnd - 1].toInt() == 0) valueEnd--
+                val maxEnd = (dataAt + len).toInt()
+                val valueEnd = if (fmt == FMT_UTF8_STRING) {
+                    var end = valueStart
+                    while (end < maxEnd && bytes[end].toInt() != 0) end++
+                    end
+                } else {
+                    var end = maxEnd
+                    while (end > valueStart && bytes[end - 1].toInt() == 0) end--
+                    end
+                }
                 if (key.isNotEmpty()) {
                     put(key, String(bytes, valueStart, valueEnd - valueStart, Charsets.UTF_8))
                 }

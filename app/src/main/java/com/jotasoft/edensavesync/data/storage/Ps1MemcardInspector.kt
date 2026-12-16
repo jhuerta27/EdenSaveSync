@@ -6,8 +6,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
 
 internal data class Ps1MemcardInspection(
     val isValidPs1Image: Boolean,
@@ -104,29 +102,6 @@ internal object Ps1MemcardInspector {
                 override fun readAt(offset: Long, dest: ByteArray, destOffset: Int, length: Int): Boolean {
                     if (offset < 0L || offset + length > filled.toLong()) return false
                     System.arraycopy(prefix, offset.toInt(), dest, destOffset, length)
-                    return true
-                }
-            }
-            inspectReader(reader)
-        }.getOrDefault(Ps1MemcardInspection(isValidPs1Image = false, isEmpty = false, gameSerials = emptyList()))
-    }
-
-    fun inspectFileChannel(channel: FileChannel, fileSize: Long): Ps1MemcardInspection {
-        if (fileSize < RAW_MEMCARD_SIZE) {
-            return Ps1MemcardInspection(isValidPs1Image = false, isEmpty = false, gameSerials = emptyList())
-        }
-        return runCatching {
-            val reader = object : RandomAccessReader {
-                override val totalSize: Long = fileSize
-                override fun readAt(offset: Long, dest: ByteArray, destOffset: Int, length: Int): Boolean {
-                    if (offset < 0L || offset + length > totalSize) return false
-                    val buf = ByteBuffer.wrap(dest, destOffset, length)
-                    var pos = offset
-                    while (buf.hasRemaining()) {
-                        val n = channel.read(buf, pos)
-                        if (n <= 0) return false
-                        pos += n
-                    }
                     return true
                 }
             }

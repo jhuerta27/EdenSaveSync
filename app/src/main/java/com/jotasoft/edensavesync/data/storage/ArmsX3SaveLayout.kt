@@ -110,8 +110,9 @@ internal object ArmsX3SaveLayout {
     }
 
     fun isSafeRelativeZipPath(cleanPath: String): Boolean {
-        if (cleanPath.isBlank()) return false
-        return cleanPath.split('/').none { it == ".." }
+        val trimmed = cleanPath.removeSuffix("/")
+        if (trimmed.isBlank()) return false
+        return trimmed.split('/').none { it.isEmpty() || it == "." || it == ".." }
     }
 
     fun saveDataTitleIdForDir(dirName: String): String? {

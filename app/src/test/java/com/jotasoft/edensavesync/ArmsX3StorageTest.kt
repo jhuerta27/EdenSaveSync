@@ -424,6 +424,54 @@ class ArmsX3StorageTest {
         assertTrue(SaveReconciler.isFallbackGameName("PS3 Game (MRTC00003)"))
     }
 
+    @Test
+    fun paramSfoUtf8String_stopsAtFirstNullByteAndZipPathRejectsDotSegments() {
+        // FMT_UTF8_STRING (0x0204) with residual junk bytes after the first NUL terminator
+        val sfoWithTrailingJunk = buildParamSfoBytes(
+            entries = mapOf("TITLE" to "Portal 2\u0000RESIDUAL_JUNK", "TITLE_ID" to "BLUS30732\u0000EXTRA"),
+            format = 0x0204,
+            nullTerminateValues = true
+        )
+        val parsed = Ps3ParamSfoInspector.parseBytes(sfoWithTrailingJunk)
+        assertEquals("Portal 2", parsed["TITLE"])
+        assertEquals("BLUS30732", parsed["TITLE_ID"])
+
+        // "." and empty segments in ZIP paths must be rejected
+        assertFalse(ArmsX3SaveLayout.isSafeRelativeZipPath("BLUS30732-AUTO/./SAVE.DAT"))
+        assertFalse(ArmsX3SaveLayout.isSafeRelativeZipPath("./BLUS30732-AUTO/SAVE.DAT"))
+        assertFalse(ArmsX3SaveLayout.isSafeRelativeZipPath("BLUS30732-AUTO//SAVE.DAT"))
+        assertTrue(ArmsX3SaveLayout.isSafeRelativeZipPath("BLUS30732-AUTO/SAVE.DAT"))
+    }
+
+    @Test
+    fun shizukuRollback_restoresOriginalDirectoryEvenWhenPartiallyDeletedInPlace() {
+        val targetSubdir = tempFolder.newFolder("rollback_savedata")
+        val displacedBackupDir = File(targetSubdir, ".edensync_old_test").apply { mkdirs() }
+
+        // Intact backup inside displacedBackupDir
+        val backupGameDir = File(displacedBackupDir, "BLUS30732-AUTO").apply { mkdirs() }
+        File(backupGameDir, "SAVE.DAT").writeText("intact-save-data")
+        File(backupGameDir, "PARAM.SFO").writeText("intact-sfo")
+
+        // Simulate partially-deleted original directory still present at originalLoc
+        val partialOriginalDir = File(targetSubdir, "BLUS30732-AUTO").apply { mkdirs() }
+        File(partialOriginalDir, "STALE_PARTIAL.TMP").writeText("partial-leftover")
+
+        ShizukuFileHelper.rollbackArmsX2Import(
+            targetSubdir = targetSubdir,
+            placedTargets = emptyList(),
+            displacedBackupDir = displacedBackupDir,
+            displacedNames = listOf("BLUS30732-AUTO")
+        )
+
+        val restoredDir = File(targetSubdir, "BLUS30732-AUTO")
+        assertTrue(restoredDir.isDirectory)
+        assertEquals("intact-save-data", File(restoredDir, "SAVE.DAT").readText())
+        assertEquals("intact-sfo", File(restoredDir, "PARAM.SFO").readText())
+        assertFalse(File(restoredDir, "STALE_PARTIAL.TMP").exists())
+        assertFalse(displacedBackupDir.exists())
+    }
+
     private fun buildParamSfoBytes(
         entries: Map<String, String>,
         format: Int = 0x0204,

@@ -540,6 +540,12 @@ class ArmsX1StorageTest {
         val scannedState = ShizukuFileHelper.scanSingleArmsX1Save(filesDir, "SSTATE_PSXLAB_ABCDEF0123456789")
         assertNotNull(scannedState)
         assertEquals(listOf("SLUS-00594"), scannedState?.containedTitleIds)
+
+        // "." and empty segments in ZIP paths must be rejected
+        assertFalse(ArmsX1SaveLayout.isSafeRelativeZipPath("./card1.mcd"))
+        assertFalse(ArmsX1SaveLayout.isSafeRelativeZipPath("FolderCard.mcd/./slot0"))
+        assertFalse(ArmsX1SaveLayout.isSafeRelativeZipPath("FolderCard.mcd//slot0"))
+        assertTrue(ArmsX1SaveLayout.isSafeRelativeZipPath("FolderCard.mcd/slot0"))
     }
 
     private fun buildFormattedPs1MemcardBytes(saveNames: List<String>): ByteArray {
