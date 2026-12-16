@@ -34,6 +34,7 @@ internal object ShizukuFileHelper {
 
     private val HEX_16_REGEX = Regex("^[0-9A-Fa-f]{16}$")
     private const val IO_BUFFER_SIZE = 32 * 1024
+    const val ARMSX3_READONLY_PERMISSION_MARKER = "ARMSX3_SHIZUKU_READONLY_DIR"
 
     fun scanSaves(
         savesDir: File,
@@ -1023,6 +1024,56 @@ internal object ShizukuFileHelper {
             if (stagingDir.exists()) {
                 stagingDir.deleteRecursively()
             }
+        }
+    }
+
+    /**
+     * Comprueba si el directorio de destino de ARMSX3 (o un ancestro existente como `dev_hdd0`)
+     * carece de permiso de escritura para el proceso actual (p. ej. Shizuku `shell` UID 2000
+     * frente a directorios `drwxr-s---` / `02750` creados por RPCS3 en `Android/data/com.armsx3`).
+     */
+    fun isArmsX3ImportDirReadOnly(filesDir: File, titleId: String): Boolean {
+        val normalized = titleId.trim().uppercase()
+        val category = ArmsX3SaveLayout.categoryOf(normalized) ?: return false
+        val targetSubdir = resolveArmsX3ImportDir(filesDir, category, normalized)
+        if (targetSubdir != null) {
+            return targetSubdir.isDirectory && !canCreateChildDir(targetSubdir)
+        }
+        if (!filesDir.exists() || !filesDir.isDirectory) return false
+        val filesBase = resolveArmsX3FilesBase(filesDir)
+        val probeDirs = buildList {
+            when (category) {
+                ArmsX3SaveLayout.SaveCategory.SAVE_DATA -> {
+                    addAll(resolveArmsX3SaveDataDirs(filesDir))
+                    val configDir = findOrCreateChildDir(filesBase, ArmsX3SaveLayout.CONFIG_DIR, createIfMissing = false)
+                    val configHdd0 = configDir?.let {
+                        findOrCreateChildDir(it, ArmsX3SaveLayout.DEV_HDD0_DIR, createIfMissing = false)
+                    }
+                    val directHdd0 = findOrCreateChildDir(filesBase, ArmsX3SaveLayout.DEV_HDD0_DIR, createIfMissing = false)
+                    val hdd0 = configHdd0 ?: directHdd0
+                    val home = hdd0?.let { findOrCreateChildDir(it, ArmsX3SaveLayout.HOME_DIR, createIfMissing = false) }
+                    if (home != null) add(home)
+                    if (hdd0 != null) add(hdd0)
+                    if (configDir != null) add(configDir)
+                }
+                ArmsX3SaveLayout.SaveCategory.SAVE_STATE -> {
+                    addAll(resolveArmsX3SaveStateRoots(filesDir))
+                    findOrCreateChildDir(filesBase, ArmsX3SaveLayout.CONFIG_DIR, createIfMissing = false)?.let(::add)
+                }
+            }
+            add(filesBase)
+        }
+        return probeDirs.any { it.isDirectory && !canCreateChildDir(it) }
+    }
+
+    private fun canCreateChildDir(dir: File): Boolean {
+        if (!dir.canWrite()) return false
+        val probe = File(dir, ".edensync_probe_${System.nanoTime()}")
+        return if (probe.mkdir()) {
+            probe.delete()
+            true
+        } else {
+            false
         }
     }
 

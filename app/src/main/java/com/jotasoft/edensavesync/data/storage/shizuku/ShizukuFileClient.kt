@@ -285,17 +285,29 @@ class ShizukuFileClient @Inject constructor(
         val importTransferZip = createTransferZipFile("import_${source.name.lowercase()}_${titleId}_${System.currentTimeMillis()}.zip")
         try {
             srcZipFile.copyTo(importTransferZip, overwrite = true)
-            withService { service ->
-                when (source) {
-                    LocalSaveSource.ARMSX1 ->
-                        service.importArmsX1SaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
-                    LocalSaveSource.ARMSX2 ->
-                        service.importArmsX2SaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
-                    LocalSaveSource.ARMSX3 ->
-                        service.importArmsX3SaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
-                    else ->
-                        service.importTitleSaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
+            try {
+                withService { service ->
+                    when (source) {
+                        LocalSaveSource.ARMSX1 ->
+                            service.importArmsX1SaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
+                        LocalSaveSource.ARMSX2 ->
+                            service.importArmsX2SaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
+                        LocalSaveSource.ARMSX3 ->
+                            service.importArmsX3SaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
+                        else ->
+                            service.importTitleSaveFromZip(savesPath, titleId, importTransferZip.absolutePath)
+                    }
                 }
+            } catch (e: SecurityException) {
+                if (source == LocalSaveSource.ARMSX3 &&
+                    e.message?.contains(ShizukuFileHelper.ARMSX3_READONLY_PERMISSION_MARKER) == true
+                ) {
+                    throw IllegalStateException(
+                        context.getString(R.string.msg_armsx3_shizuku_readonly),
+                        e
+                    )
+                }
+                throw e
             }
         } finally {
             if (importTransferZip.exists()) importTransferZip.delete()
@@ -355,7 +367,7 @@ class ShizukuFileClient @Inject constructor(
             .daemon(false)
             .processNameSuffix("shizuku_files")
             .debuggable(false)
-            .version(5)
+            .version(6)
 
         withTimeoutOrNull(SERVICE_BIND_TIMEOUT_MS) {
             suspendCancellableCoroutine { cont ->

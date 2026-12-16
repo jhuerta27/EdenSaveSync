@@ -77,6 +77,12 @@ class ShizukuFileService : IShizukuFileService.Stub {
     override fun exportArmsX3SaveToZip(armsX3FilesDirPath: String, titleId: String, targetZipPath: String): Boolean =
         ShizukuFileHelper.exportArmsX3SaveToZip(File(armsX3FilesDirPath), titleId, File(targetZipPath))
 
-    override fun importArmsX3SaveFromZip(armsX3FilesDirPath: String, titleId: String, sourceZipPath: String): Boolean =
-        ShizukuFileHelper.importArmsX3SaveFromZip(File(armsX3FilesDirPath), titleId, File(sourceZipPath))
+    override fun importArmsX3SaveFromZip(armsX3FilesDirPath: String, titleId: String, sourceZipPath: String): Boolean {
+        val filesDir = File(armsX3FilesDirPath)
+        val imported = ShizukuFileHelper.importArmsX3SaveFromZip(filesDir, titleId, File(sourceZipPath))
+        if (!imported && ShizukuFileHelper.isArmsX3ImportDirReadOnly(filesDir, titleId)) {
+            throw SecurityException(ShizukuFileHelper.ARMSX3_READONLY_PERMISSION_MARKER)
+        }
+        return imported
+    }
 }

@@ -175,13 +175,13 @@
     <string name="dialog_armsx2_folder_option_b_button">Abrir carpeta files de ARMSX2 o personalizada</string>
 
     <string name="dialog_armsx3_folder_title">Vincular ARMSX3 (PS3)</string>
-    <string name="dialog_armsx3_folder_intro">ARMSX3 guarda las partidas de PlayStation 3 (config/dev_hdd0/home/00000001/savedata/) y los estados guardados (config/savestates/) en:\nAndroid/data/com.armsx3/files (o com.armsx3.play)\n\nTanto las partidas guardadas como los estados se detectan y sincronizan automáticamente en EdenSaveSync/PS3/. Conviene mantener también guardados normales del juego, ya que los estados de PS3 ocupan más espacio y dependen de la versión de ARMSX3.\n\n⚠️ Es necesario Shizuku para acceder a Android/data en móviles Android 11+ (como Samsung Galaxy), salvo si usas una carpeta personalizada de datos en ARMSX3.</string>
-    <string name="dialog_armsx3_folder_option_a_title">Opción A — Acceso con Shizuku (Recomendado para Android/data):</string>
-    <string name="dialog_armsx3_folder_option_a_steps">1. Abre la app Shizuku e iníciala mediante Depuración inalámbrica.\n2. Pulsa el botón de abajo y acepta el permiso de Shizuku.\n3. La app accederá automáticamente tanto a las partidas guardadas como a los estados de ARMSX3.</string>
+    <string name="dialog_armsx3_folder_intro">ARMSX3 guarda las partidas de PlayStation 3 (config/dev_hdd0/home/00000001/savedata/) y los estados guardados (config/savestates/) en:\nAndroid/data/com.armsx3/files (o com.armsx3.play)\n\nTanto las partidas guardadas como los estados se detectan y sincronizan automáticamente en EdenSaveSync/PS3/. Conviene mantener también guardados normales del juego, ya que los estados de PS3 ocupan más espacio y dependen de la versión de ARMSX3.\n\n⚠️ Aviso importante sobre permisos de ARMSX3: su motor nativo crea savedata/ y savestates/ sin permiso de escritura de grupo (0750). En Android/data, Shizuku sin root puede leer y subir tus partidas, pero NO escribir al descargarlas. Para sincronización completa bidireccional sin root, configura una carpeta de datos personalizada en ARMSX3 fuera de Android/data (p. ej. /ARMSX3) y vincúlala con la Opción B (SAF).</string>
+    <string name="dialog_armsx3_folder_option_a_title">Opción A — Acceso con Shizuku (Android/data — solo lectura/subida sin root):</string>
+    <string name="dialog_armsx3_folder_option_a_steps">1. Abre la app Shizuku e iníciala mediante Depuración inalámbrica (o modo root si quieres escribir en Android/data).\n2. Pulsa el botón de abajo y acepta el permiso de Shizuku.\n3. La app accederá automáticamente a las partidas y estados de ARMSX3 (sin root solo podrá leer/subir).</string>
     <string name="dialog_armsx3_folder_option_a_button">Conectar con Shizuku</string>
-    <string name="dialog_armsx3_folder_option_b_title">Opción B — Selector SAF directo (Consolas Android o carpeta personalizada):</string>
-    <string name="dialog_armsx3_folder_option_b_desc">Selecciona la carpeta de datos de ARMSX3 (que contiene config/dev_hdd0 y config/savestates), Android/data/com.armsx3/files o Android/data/com.armsx3.play/files.</string>
-    <string name="dialog_armsx3_folder_option_b_button">Abrir carpeta files de ARMSX3 o personalizada</string>
+    <string name="dialog_armsx3_folder_option_b_title">Opción B — Selector SAF directo (Recomendado con carpeta personalizada sin root):</string>
+    <string name="dialog_armsx3_folder_option_b_desc">Configura en ARMSX3 una carpeta de datos personalizada fuera de Android/data (p. ej. /ARMSX3 que contiene config/dev_hdd0 y config/savestates) y selecciónala aquí para lectura y escritura completas.</string>
+    <string name="dialog_armsx3_folder_option_b_button">Abrir carpeta personalizada o files de ARMSX3</string>
     <string name="dialog_folder_unlink_button">Desvincular esta carpeta</string>
 
     <!-- Drive Config Dialog -->
@@ -233,6 +233,7 @@
     <string name="msg_shizuku_permission_required">Falta autorizar el permiso de Shizuku para acceder a esta carpeta.</string>
     <string name="msg_shizuku_bind_failed">No se pudo conectar al servicio de Shizuku.</string>
     <string name="msg_shizuku_external_cache_unavailable">No se pudo acceder a la caché externa necesaria para transferir archivos con Shizuku.</string>
+    <string name="msg_armsx3_shizuku_readonly">ARMSX3 crea savedata/savestates sin permiso de escritura para Shizuku sin root (0750). Configura en ARMSX3 una carpeta de datos personalizada fuera de Android/data y vincúlala con el selector SAF, o ejecuta Shizuku con root.</string>
     <string name="msg_waiting_browser_auth">Esperando autorización de Google en el navegador...</string>
     <string name="msg_drive_connected">¡Cuenta de Google Drive conectada con éxito!</string>
     <string name="msg_drive_auth_error">Error al autorizar Google Drive</string>

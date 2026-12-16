@@ -30,7 +30,7 @@ La aplicación organiza tus carpetas locales por plataforma y separa automática
 | :--- | :--- | :--- | :--- | :--- |
 | **PlayStation (PS1)** | **ARMSX1** | `com.nanodata.armsx` | Shizuku *(Android 11+)* / SAF directo | `EdenSaveSync/PS1/` |
 | **PlayStation 2 (PS2)** | **ARMSX2** | `come.nanodata.armsx2` | Shizuku *(Android 11+)* / SAF directo | `EdenSaveSync/PS2/` |
-| **PlayStation 3 (PS3)** | **ARMSX3** | `com.armsx3` *(y `com.armsx3.play`)* | Shizuku *(Android 11+)* / SAF directo | `EdenSaveSync/PS3/` |
+| **PlayStation 3 (PS3)** | **ARMSX3** | `com.armsx3` *(y `com.armsx3.play`)* | SAF con carpeta personalizada *(recomendado sin root)* / Shizuku *(solo lectura/subida sin root)* | `EdenSaveSync/PS3/` |
 | **Nintendo Switch** | **Eden** *(y variantes compatibles)* | `dev.eden.eden_emulator` | Proveedor nativo de documentos / SAF | `EdenSaveSync/Switch/` |
 | **Nintendo Switch** | **Peanuts Native** | `dev.nxnative.android.peanuts` | Shizuku *(Android 11+)* / SAF directo | `EdenSaveSync/Switch/` |
 | **Nintendo Switch 2** | **Banana Native** | `dev.bananative.android` | Shizuku *(Android 11+)* / SAF directo | `EdenSaveSync/Switch 2/` |
@@ -77,15 +77,17 @@ ARMSX2 (`come.nanodata.armsx2`) guarda por defecto las **tarjetas de memoria** (
    - **Tarjetas de memoria (`memcards/`)**: archivos `.ps2` / `.mcd` / `.mcr` y *Folder Memory Cards*. La app inspecciona en modo solo lectura las partidas dentro de cada `.ps2` para mostrar qué juegos contiene y **oculta automáticamente las tarjetas vacías** (salvo si en Google Drive existe una versión con partidas guardadas desde otro dispositivo).
    - **Estados guardados rápidos (`sstates/`)**: archivos `.p2s` agrupados por juego y subidos mediante transferencia resumible para archivos grandes. *(Conviene mantener también guardados en tarjeta de memoria, ya que los `.p2s` ocupan más espacio y dependen de la versión de ARMSX2).*
 
-#### PlayStation 3 (PS3) → ARMSX3 *(Shizuku en Android 11+ o SAF directo)*
-ARMSX3 (`com.armsx3` y variante Google Play `com.armsx3.play`, basado en RPCS3) guarda las **partidas de PS3** (`config/dev_hdd0/home/00000001/savedata/`) y los **estados guardados** (`config/savestates/`) dentro de `Android/data/com.armsx3/files/` (o en la carpeta personalizada de datos configurada en ARMSX3):
+#### PlayStation 3 (PS3) → ARMSX3 *(carpeta personalizada por SAF recomendada sin root; Shizuku para `Android/data`)*
+ARMSX3 (`com.armsx3` y variante Google Play `com.armsx3.play`, basado en RPCS3) guarda las **partidas de PS3** (`config/dev_hdd0/home/00000001/savedata/`) y los **estados guardados** (`config/savestates/`) dentro de `Android/data/com.armsx3/files/` o en la carpeta personalizada de datos configurada en ARMSX3:
+
+> **⚠️ Nota importante sobre permisos en ARMSX3:** el motor nativo de RPCS3 dentro de ARMSX3 crea `savedata/` y `savestates/` con permisos POSIX `0750` (sin escritura de grupo). En `Android/data/`, **Shizuku sin root solo puede leer y subir partidas**, pero Android bloquea la escritura al intentar descargarlas. Para **sincronización bidireccional completa sin root**, configura una **carpeta de datos personalizada en ARMSX3 fuera de `Android/data/`** (por ejemplo `/storage/emulated/0/ARMSX3`) y vincúlala mediante **SAF directo** *(si usas Shizuku con root, la escritura en `Android/data/` sí funciona directamente)*.
 
 1. Despliega **PS3** dentro de **CARPETAS LOCALES** y toca en **«ARMSX3»**.
 2. Elige el método de acceso:
-   - **Con Shizuku (recomendado para `Android/data` en Android 11–16)**: con **Shizuku** iniciado mediante *Depuración inalámbrica*, pulsa **«Conectar con Shizuku»** para acceder automáticamente tanto a `savedata/` como a `savestates/`.
-   - **Con selector SAF directo (consolas Android o carpeta personalizada de ARMSX3)**: pulsa **«Abrir carpeta files de ARMSX3 o personalizada»** y selecciona la carpeta raíz de datos de ARMSX3.
+   - **Con selector SAF directo (recomendado sin root)**: configura en ARMSX3 una carpeta de datos personalizada fuera de `Android/data/` (p. ej. `ARMSX3/`), pulsa **«Abrir carpeta personalizada o files de ARMSX3»** y selecciónala para tener lectura y escritura completas.
+   - **Con Shizuku (`Android/data/com.armsx3/files`)**: con **Shizuku** iniciado mediante *Depuración inalámbrica*, pulsa **«Conectar con Shizuku»** para leer y subir partidas automáticamente *(la escritura directa en `Android/data/` requiere Shizuku en modo root)*.
 3. La app controla y sincroniza automáticamente ambos tipos en `EdenSaveSync/PS3/`:
-   - **Partidas guardadas (`config/dev_hdd0/home/<usuario>/savedata/`)**: agrupa todas las carpetas de guardado de cada juego por su Title ID PS3 (p. ej. `BLUS30732-AUTO/`, `BLUS30732-00/`), conservando intactos los nombres exactos de carpeta y su `PARAM.SFO`.
+   - **Partidas guardadas (`config/dev_hdd0/home/<usuario>/savedata/`)**: agrupa todas las carpetas de guardado de cada juego por su Title ID PS3 (p. ej. `BLUS30732-AUTO/`, `BLUS30732-00/`, `MRTC00003-00/`), conservando intactos los nombres exactos de carpeta y leyendo `PARAM.SFO` para reconocer el título incluso si no está en el catálogo.
    - **Estados guardados (`config/savestates/<TITLE_ID>/`)**: sincroniza estados `.SAVESTAT` / `.SAVESTAT.zst` / `.SAVESTAT.gz` y las ranuras numeradas de `armsx3_slots/` (con sus miniaturas `.thumb`) mediante transferencia resumible. *(Conviene mantener también guardados normales en `savedata/`, ya que los estados de PS3 ocupan mucho espacio y dependen de la versión de ARMSX3).*
 
 #### Nintendo Switch → Eden

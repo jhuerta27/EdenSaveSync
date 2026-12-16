@@ -472,6 +472,37 @@ class ArmsX3StorageTest {
         assertFalse(displacedBackupDir.exists())
     }
 
+    @Test
+    fun isArmsX3ImportDirReadOnly_detectsNonWritableSavedataAndParentDirs() {
+        val filesDir = tempFolder.newFolder("armsx3_ro", "files")
+        val savedataDir = File(filesDir, "config/dev_hdd0/home/00000001/savedata").apply { mkdirs() }
+        val savestatesDir = File(filesDir, "config/savestates").apply { mkdirs() }
+
+        // Writable by default
+        assertFalse(ShizukuFileHelper.isArmsX3ImportDirReadOnly(filesDir, "SAVEDATA_MRTC00003"))
+        assertFalse(ShizukuFileHelper.isArmsX3ImportDirReadOnly(filesDir, "SSTATE_MRTC00003"))
+
+        // Read-only savedata and savestates (simulating RPCS3 0750 directories under Shizuku shell UID)
+        try {
+            if (savedataDir.setWritable(false) && !savedataDir.canWrite()) {
+                assertTrue(ShizukuFileHelper.isArmsX3ImportDirReadOnly(filesDir, "SAVEDATA_MRTC00003"))
+                val zip = File(tempFolder.root, "mrtc.zip")
+                ZipOutputStream(FileOutputStream(zip)).use { zos ->
+                    zos.putNextEntry(ZipEntry("MRTC00003-00/APP.DAT"))
+                    zos.write("ff13".toByteArray())
+                    zos.closeEntry()
+                }
+                assertFalse(ShizukuFileHelper.importArmsX3SaveFromZip(filesDir, "SAVEDATA_MRTC00003", zip))
+            }
+            if (savestatesDir.setWritable(false) && !savestatesDir.canWrite()) {
+                assertTrue(ShizukuFileHelper.isArmsX3ImportDirReadOnly(filesDir, "SSTATE_MRTC00003"))
+            }
+        } finally {
+            savedataDir.setWritable(true)
+            savestatesDir.setWritable(true)
+        }
+    }
+
     private fun buildParamSfoBytes(
         entries: Map<String, String>,
         format: Int = 0x0204,
